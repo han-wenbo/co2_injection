@@ -37,7 +37,7 @@ def save_animation_2d(model, make_snapshots, n_frames, path, end_time, map_mode=
     def draw_frame(snapshot):
         time, pressure = snapshot
         years.append(time / SECONDS_PER_YEAR)
-        highest.append(pressure.max() / MPA)
+        highest.append(model.highest_pressure(pressure, time) / MPA)
         plot.show_snapshot(time, pressure, years, highest)
 
     write_animation(fig, draw_frame, make_snapshots, n_frames, path, fps)

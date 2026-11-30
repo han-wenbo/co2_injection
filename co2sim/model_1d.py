@@ -9,6 +9,11 @@
 Each cell is dx long, `width` wide and `thickness` high. Pressure can only
 change along x, which is what "1D" means. Think of a long, narrow aquifer
 channel: the injected fluid can only escape to the left or to the right.
+
+Use it for validation and teaching, NOT for safety conclusions: the pressure
+it predicts depends on the strip width, which is an arbitrary choice
+(1, 5 and 20 km give peaks of 42, 21 and 17 MPa for the same injection).
+For one well, use the radial model (model_radial.py) instead.
 """
 
 import numpy as np
@@ -17,6 +22,10 @@ from .finite_volume import assemble_flow_matrix, cell_centres, face_transmissibi
 
 
 class Aquifer1D:
+    axis_label = "position x [km]"
+    title = "1D aquifer strip"
+    log_axis = False  # plot x on a linear scale
+
     def __init__(self, params, length, width, n_cells, wells, permeability=None, boundary="open"):
         """
         Parameters
@@ -44,6 +53,8 @@ class Aquifer1D:
         # ---- grid ----
         self.dx = length / n_cells
         self.x = cell_centres(length, n_cells)  # [m]
+        self.cell_widths = np.full(n_cells, self.dx)  # [m] (all equal here)
+        self.faces = np.linspace(0.0, length, n_cells + 1)  # cell edges [m]
 
         if permeability is None:
             permeability = np.full(n_cells, params.permeability)
@@ -107,6 +118,15 @@ class Aquifer1D:
             q[cell] += well.volume_rate(time, self.params.co2_density)
         return q
 
+    def average_source(self, t_start, t_end):
+        """Volume injected into each cell [m³/s], averaged over the step t_start → t_end.
+
+        This is what the solvers use (see Well.average_volume_rate)."""
+        q = np.zeros(self.shape)
+        for well, cell in zip(self.wells, self.well_cells):
+            q[cell] += well.average_volume_rate(t_start, t_end, self.params.co2_density)
+        return q
+
     def flow_matrix(self):
         """Sparse matrix L with  L @ Δp == -net_inflow(Δp)  (for implicit solvers)."""
         n = self.shape[0]
@@ -115,3 +135,15 @@ class Aquifer1D:
         return assemble_flow_matrix(
             n, left_cell, right_cell, self.face_transmissibility, self.boundary_transmissibility
         )
+
+    def well_pressures(self, pressure, time):
+        """Pressure at each well [Pa]. In a straight strip there is no round
+        borehole to correct for, so this is simply the pressure of the well's cell."""
+        result = []
+        for cell in self.well_cells:
+            result.append(pressure[cell])
+        return result
+
+    def highest_pressure(self, pressure, time):
+        """The highest pressure in the strip [Pa]."""
+        return float(pressure.max())

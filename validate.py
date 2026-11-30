@@ -10,6 +10,10 @@ Prints the results and saves three figures in results/:
 2. 2D: one well vs. the Theis solution               -> validation_2d.png
 3. Convergence in space and in time                  -> convergence.png
 4. Explicit vs. backward Euler vs. Crank–Nicolson: accuracy and run time (printed)
+5. Radial model vs. Theis, up to 20 years, in the rock and in the borehole
+6. 2D over 20 years: model edge (with / without padding) and borehole pressure
+7. Borehole pressure vs. grid size: it must not change when the grid is refined
+                                                     -> well_pressure.png (5 and 7)
 """
 
 import time
@@ -24,6 +28,7 @@ import numpy as np
 from co2sim.analytical import overpressure_1d, overpressure_theis
 from co2sim.model_1d import Aquifer1D
 from co2sim.model_2d import Aquifer2D
+from co2sim.model_radial import AquiferRadial
 from co2sim.parameters import MPA, SECONDS_PER_YEAR, AquiferParameters
 from co2sim.solvers import make_solver, max_stable_time_step, number_of_steps, run_to_end
 from co2sim.wells import Well
@@ -240,6 +245,109 @@ def compare_methods():
           "   dt is much larger than dx²/D (the well is switched on suddenly).")
 
 
+# --------------------------------------------------------------------------
+# 5. Radial model vs. Theis, up to 20 years
+# --------------------------------------------------------------------------
+def borehole_theis(well, time):
+    """Theis solution at the borehole wall [Pa] (the exact borehole pressure)."""
+    rate = well.full_volume_rate(PARAMS.co2_density)
+    return PARAMS.initial_pressure + overpressure_theis(well.radius, time, rate, PARAMS)
+
+
+def check_radial_against_theis():
+    print("\n5) radial model vs. Theis (300 rings from 0.1 m to 300 km, backward Euler, dt = 0.01 year)")
+    well = Well(x=0.0)
+    model = AquiferRadial(PARAMS, well, 300e3, 300)
+    rate = well.full_volume_rate(PARAMS.co2_density)
+    in_the_rock = (model.x > 10) & (model.x < 50e3)
+
+    profiles = []
+    for years in (1, 5, 20):
+        end = years * YEAR
+        pressure = run_to_end(model, make_solver("implicit", model, 0.01 * YEAR), end)
+        exact = overpressure_theis(model.x[in_the_rock], end, rate, PARAMS)
+        error = relative_error(pressure[in_the_rock] - PARAMS.initial_pressure, exact)
+        borehole = model.well_pressures(pressure, end - 1.0)[0]  # just before the end: well still on
+        print(f"   after {years:2d} years: rock 10 m–50 km relative error {error:.1e}; "
+              f"borehole {borehole / MPA:.3f} MPa (Theis {borehole_theis(well, end) / MPA:.3f} MPa)")
+        profiles.append((years, model.x.copy(), pressure, borehole))
+    return model, profiles
+
+
+# --------------------------------------------------------------------------
+# 6. 2D over 20 years: model edge and borehole pressure
+# --------------------------------------------------------------------------
+def check_2d_long_term():
+    print("\n6) 2D single well after 20 years (201 × 201 core cells over 50 km, backward Euler)")
+    end = 20 * YEAR
+    rate = Well(x=0.0).full_volume_rate(PARAMS.co2_density)
+    print(f"   {'model edge':42s} {'rise in well cell':>18s} {'borehole':>10s}")
+    for label, padding in [("50 km area, edge at 25 km (old)", 0), ("+ 20 padding cells, edge at ~230 km (new)", 20)]:
+        well = Well(x=25e3, y=25e3)
+        model = Aquifer2D(PARAMS, 50e3, 50e3, 201, 201, [well], padding_cells=padding)
+        pressure = run_to_end(model, make_solver("implicit", model, 0.05 * YEAR), end)
+        rise = pressure[model.well_cells[0]] - PARAMS.initial_pressure
+        borehole = model.well_pressures(pressure, end - 1.0)[0]
+        print(f"   {label:42s} {rise / MPA:14.3f} MPa {borehole / MPA:6.2f} MPa")
+    r_eq = 0.14 * np.sqrt(2) * 50e3 / 201
+    print(f"   {'Theis (infinite aquifer)':42s} {overpressure_theis(r_eq, end, rate, PARAMS) / MPA:14.3f} MPa "
+          f"{borehole_theis(Well(x=0.0), end) / MPA:6.2f} MPa")
+
+
+# --------------------------------------------------------------------------
+# 7. Borehole pressure vs. grid size
+# --------------------------------------------------------------------------
+def check_well_pressure_vs_grid():
+    print("\n7) refine the 2D grid: cell value vs. borehole pressure after 2 years")
+    end = 2 * YEAR
+    cell_sizes, cell_values, borehole_values = [], [], []
+    for n_cells in (51, 101, 201, 401):
+        well = Well(x=25e3, y=25e3)
+        model = Aquifer2D(PARAMS, 50e3, 50e3, n_cells, n_cells, [well], padding_cells=20)
+        pressure = run_to_end(model, make_solver("implicit", model, 0.02 * YEAR), end)
+        cell_sizes.append(model.dx)
+        cell_values.append(pressure[model.well_cells[0]] / MPA)
+        borehole_values.append(model.well_pressures(pressure, end - 1.0)[0] / MPA)
+        print(f"   dx = {model.dx:5.0f} m: well cell {cell_values[-1]:.3f} MPa, borehole {borehole_values[-1]:.3f} MPa")
+    exact = borehole_theis(Well(x=0.0), end) / MPA
+    print(f"   Theis, borehole: {exact:.3f} MPa")
+    return cell_sizes, cell_values, borehole_values, exact
+
+
+def plot_well_pressure(radial_model, profiles, grid_check):
+    fig, (ax_radial, ax_grid) = plt.subplots(1, 2, figsize=(12, 4.5))
+
+    rate = radial_model.wells[0].full_volume_rate(PARAMS.co2_density)
+    colours = ["tab:blue", "tab:orange", "tab:green"]
+    for (years, r, pressure, borehole), colour in zip(profiles, colours):
+        exact = PARAMS.initial_pressure + overpressure_theis(r, years * YEAR, rate, PARAMS)
+        ax_radial.plot(r / 1e3, exact / MPA, color=colour, label=f"Theis, {years} yr")
+        ax_radial.plot(r[::12] / 1e3, pressure[::12] / MPA, "o", ms=3, color=colour, label=f"radial model, {years} yr")
+        ax_radial.plot(radial_model.r_faces[0] / 1e3, borehole / MPA, "o", ms=8, color=colour, markeredgecolor="black")
+    ax_radial.axhline(PARAMS.max_safe_pressure / MPA, color="red", ls="--", label="safety limit")
+    ax_radial.set_xscale("log")
+    ax_radial.set_xlabel("distance from the well r [km]")
+    ax_radial.set_ylabel("pressure [MPa]")
+    ax_radial.set_title("radial model vs. Theis (big dots: inside the borehole)")
+    ax_radial.legend(fontsize=7, ncol=2)
+
+    cell_sizes, cell_values, borehole_values, exact = grid_check
+    ax_grid.plot(cell_sizes, cell_values, "s-", label="value of the well's grid cell (old safety check)")
+    ax_grid.plot(cell_sizes, borehole_values, "o-", label="pressure inside the borehole (new)")
+    ax_grid.axhline(exact, color="black", ls=":", label="Theis at the borehole wall")
+    ax_grid.set_xscale("log")
+    ax_grid.set_xticks(cell_sizes, [f"{dx:.0f}" for dx in cell_sizes])
+    ax_grid.minorticks_off()
+    ax_grid.invert_xaxis()  # finer grids to the right
+    ax_grid.set_xlabel("grid cell size dx [m]  (finer →)")
+    ax_grid.set_ylabel("pressure at the well after 2 years [MPa]")
+    ax_grid.set_title("2D: only the borehole pressure is independent of the grid")
+    ax_grid.legend(fontsize=8)
+
+    fig.tight_layout()
+    fig.savefig(RESULTS / "well_pressure.png", dpi=120)
+
+
 def main():
     RESULTS.mkdir(exist_ok=True)
     check_1d_against_exact()
@@ -248,6 +356,10 @@ def main():
     time_steps, time_errors = convergence_in_time()
     plot_convergence(spacings, space_errors, time_steps, time_errors)
     compare_methods()
+    radial_model, profiles = check_radial_against_theis()
+    check_2d_long_term()
+    grid_check = check_well_pressure_vs_grid()
+    plot_well_pressure(radial_model, profiles, grid_check)
     print(f"\nfigures saved in {RESULTS}/")
 
 

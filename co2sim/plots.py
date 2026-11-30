@@ -9,10 +9,14 @@ viewer (interactive.py), in three steps:
     plot.show_snapshot(time, pressure, years, highest)    # update for one moment in time
 
 Colours: dark = natural pressure, yellow = safety limit, red = above the limit.
+
+The safety check uses model.highest_pressure(), which includes the pressure
+INSIDE the boreholes (see wellbore.py), not only the cell averages.
 """
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.cm import ScalarMappable
 from matplotlib.colors import ListedColormap, LogNorm, Normalize
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
@@ -33,12 +37,12 @@ def pressure_colormap():
     return colormap
 
 
-def safety_status(pressure, params):
-    """Text and colour that say whether the pressure is safe everywhere."""
-    highest = pressure.max() / MPA
-    if pressure.max() > params.max_safe_pressure:
-        return f"max pressure {highest:.2f} MPa: ABOVE the safety limit!", "red"
-    return f"max pressure {highest:.2f} MPa: below the safety limit", "green"
+def safety_status(highest_pressure, params):
+    """Text and colour that say whether the highest pressure [Pa] is safe."""
+    highest = highest_pressure / MPA
+    if highest_pressure > params.max_safe_pressure:
+        return f"highest pressure (in the well) {highest:.2f} MPa: ABOVE the safety limit!", "red"
+    return f"highest pressure (in the well) {highest:.2f} MPa: below the safety limit", "green"
 
 
 def injection_status(wells, time):
@@ -67,18 +71,21 @@ class Plot1D:
     def __init__(self, fig, ax_curve, ax_strip, colorbar_ax=None):
         self.fig, self.ax_curve, self.ax_strip = fig, ax_curve, ax_strip
 
-        (self.curve,) = ax_curve.plot([], [], color="tab:blue", lw=2, label="pressure p(x, t)")
+        (self.curve,) = ax_curve.plot([], [], color="tab:blue", lw=2, label="pressure in the rock")
+        (self.well_dots,) = ax_curve.plot([], [], ls="none", marker="o", markersize=7, color="tab:red",
+                                          markeredgecolor="black", label="pressure inside the borehole")
         self.natural_line = ax_curve.axhline(0, color="gray", ls=":", label="natural pressure p0")
         self.limit_line = ax_curve.axhline(0, color="red", ls="--", label="safety limit (90 % of fracture pressure)")
         ax_curve.set_ylabel("pressure [MPa]")
         ax_curve.tick_params(labelbottom=False)
 
-        self.strip = ax_strip.imshow(np.zeros((1, 2)), aspect="auto", cmap=pressure_colormap())
+        # the strip is drawn in show_model (its cells depend on the model); the colour bar stays
+        self.colours = ScalarMappable(norm=Normalize(vmin=0, vmax=1), cmap=pressure_colormap())
+        self.strip = None
         colorbar_place = {"cax": colorbar_ax} if colorbar_ax else {"ax": [ax_curve, ax_strip], "shrink": 0.6}
-        fig.colorbar(self.strip, label="pressure [MPa]", extend="max", **colorbar_place)
+        fig.colorbar(self.colours, label="pressure [MPa]", extend="max", **colorbar_place)
         ax_strip.set_yticks([])
         ax_strip.set_ylabel("aquifer")
-        ax_strip.set_xlabel("position x [km]")
 
         self.model_artists = []  # wells and faults: redrawn whenever the model changes
 
@@ -87,48 +94,72 @@ class Plot1D:
         self.model = model
         p0, limit = limits_mpa(model)
         x_km = model.x / KM
-        length_km = model.length / KM
+        faces_km = model.faces / KM
+        scale = "log" if model.log_axis else "linear"
 
         for artist in self.model_artists:
             artist.remove()
         self.model_artists = []
 
+        # where to draw the wells: in the radial model the well is at the borehole wall (left edge)
+        if model.log_axis:
+            self.well_x_km = [model.faces[0] / KM]
+        else:
+            self.well_x_km = []
+            for well in model.wells:
+                self.well_x_km.append(well.x / KM)
+
         self.curve.set_data(x_km, np.full_like(x_km, p0))
+        self.well_dots.set_data(self.well_x_km, [p0] * len(self.well_x_km))
         self.natural_line.set_ydata([p0, p0])
         self.limit_line.set_ydata([limit, limit])
-        for well in model.wells:
-            self.model_artists.append(self.ax_curve.axvline(well.x / KM, color="black", lw=0.8))
-            self.model_artists.append(self.ax_curve.annotate(
-                " well", (well.x / KM, 0.02), xycoords=("data", "axes fraction")))
+        if not model.log_axis:
+            for x_well in self.well_x_km:
+                self.model_artists.append(self.ax_curve.axvline(x_well, color="black", lw=0.8))
+                self.model_artists.append(self.ax_curve.annotate(
+                    " well", (x_well, 0.02), xycoords=("data", "axes fraction")))
         barrier = is_barrier(model.permeability)
-        for x_barrier in model.x[barrier]:
+        for i in np.flatnonzero(barrier):
             self.model_artists.append(self.ax_curve.axvspan(
-                (x_barrier - model.dx / 2) / KM, (x_barrier + model.dx / 2) / KM, color="gray", alpha=0.4, lw=0))
+                faces_km[i], faces_km[i + 1], color="gray", alpha=0.4, lw=0))
 
-        handles = [self.curve, self.natural_line, self.limit_line]
+        handles = [self.curve, self.well_dots, self.natural_line, self.limit_line]
         if barrier.any():
             handles.append(Patch(color="gray", alpha=0.4, label="sealing fault"))
-        self.ax_curve.legend(handles=handles, loc="upper left", fontsize=8)
+        self.ax_curve.legend(handles=handles, loc="upper right", fontsize=8)
 
-        self.ax_curve.set_xlim(0, length_km)
+        # the coloured strip: one coloured box per cell, between its edges
+        if self.strip is not None:
+            self.strip.remove()
+        self.colours.set_clim(p0, limit)  # also updates the colour bar
+        self.strip = self.ax_strip.pcolormesh(faces_km, [0, 1], np.full((1, len(x_km)), p0),
+                                              cmap=self.colours.cmap, norm=self.colours.norm, shading="flat")
+
+        for ax in (self.ax_curve, self.ax_strip):
+            ax.set_xscale(scale)
+            ax.set_xlim(faces_km[0], faces_km[-1])
+        self.ax_strip.set_xlabel(model.axis_label)
         self.ax_curve.set_ylim(p0 - 0.5, limit + 2.5)  # room for the legend above the limit line
-        self.strip.set_extent([0, length_km, 0, 1])
-        self.strip.set_clim(p0, limit)
-        self.ax_strip.set_xlim(0, length_km)
 
     def show_snapshot(self, time, pressure, history_years=None, history_highest=None):
         """Update the picture for one moment in time (the history is not used in 1D)."""
         pressure_mpa = pressure / MPA
         self.curve.set_ydata(pressure_mpa)
-        self.strip.set_data(pressure_mpa[np.newaxis, :])
+        self.strip.set_array(pressure_mpa[np.newaxis, :])
 
+        well_mpa = []
+        for p_well in self.model.well_pressures(pressure, time):
+            well_mpa.append(p_well / MPA)
+        self.well_dots.set_ydata(well_mpa)
+
+        highest = self.model.highest_pressure(pressure, time)
         bottom, top = self.ax_curve.get_ylim()
-        if pressure_mpa.max() > top:  # make room if the curve leaves the plot
-            self.ax_curve.set_ylim(bottom, pressure_mpa.max() + 1.0)
+        if highest / MPA > top:  # make room if the curve leaves the plot
+            self.ax_curve.set_ylim(bottom, highest / MPA + 1.0)
 
-        text, colour = safety_status(pressure, self.model.params)
+        text, colour = safety_status(highest, self.model.params)
         self.ax_curve.set_title(text, color=colour, fontsize=10)
-        self.fig.suptitle(f"1D aquifer  –  year {time / SECONDS_PER_YEAR:5.1f}  "
+        self.fig.suptitle(f"{self.model.title}  –  year {time / SECONDS_PER_YEAR:5.1f}  "
                           f"({injection_status(self.model.wells, time)})")
 
 
@@ -158,7 +189,7 @@ class Plot2D:
 
         # ---- history: highest pressure anywhere in the aquifer ----
         (self.history_line,) = ax_history.plot([], [], color="tab:blue", lw=2,
-                                               label="highest pressure in the aquifer")
+                                               label="highest pressure (inside the wells)")
         self.natural_line = ax_history.axhline(0, color="gray", ls=":", label="natural pressure p0")
         self.limit_line = ax_history.axhline(0, color="red", ls="--", label="safety limit")
         self.injection_shading = None
@@ -173,8 +204,8 @@ class Plot2D:
 
         # ---- map ----
         self.image.set_extent(extent)
-        barrier = is_barrier(model.permeability)
-        self.barrier_overlay.set_data(np.ma.masked_where(~barrier, np.ones(model.shape)))
+        barrier = is_barrier(model.permeability[model.core])  # the map shows the core only
+        self.barrier_overlay.set_data(np.ma.masked_where(~barrier, np.ones(barrier.shape)))
         self.barrier_overlay.set_extent(extent)
         self.well_markers.set_data([w.x / KM for w in model.wells], [w.y / KM for w in model.wells])
         self.ax_map.set_xlim(extent[0], extent[1])
@@ -225,7 +256,7 @@ class Plot2D:
             self.ax_map.set_title("pressure (map view)")
 
         elif mode == MAP_ROCK:
-            log_k = log_permeability_md(self.model)
+            log_k = log_permeability_md(self.model)[self.model.core]
             low, high = np.floor(log_k.min()), np.ceil(log_k.max())
             if low == high:  # uniform rock: give the colour scale some width
                 low, high = low - 1, high + 1
@@ -247,11 +278,12 @@ class Plot2D:
             earlier snapshot, for the line on the right
         """
         p0, _ = limits_mpa(self.model)
+        core_pressure = pressure[self.model.core]  # the growing padding cells are not drawn
         if self.map_mode == MAP_RISE:
-            rise = pressure / MPA - p0
+            rise = core_pressure / MPA - p0
             self.image.set_data(np.maximum(rise, 1e-6))  # a log scale cannot show 0; tiny values stay dark
         elif self.map_mode == MAP_PRESSURE:
-            self.image.set_data(pressure / MPA)
+            self.image.set_data(core_pressure / MPA)
         # the permeability (MAP_ROCK) does not change with time
 
         self.history_line.set_data(history_years, history_highest)
@@ -259,7 +291,7 @@ class Plot2D:
         if max(history_highest) > top:
             self.ax_history.set_ylim(bottom, max(history_highest) + 1.0)
 
-        text, colour = safety_status(pressure, self.model.params)
+        text, colour = safety_status(self.model.highest_pressure(pressure, time), self.model.params)
         self.ax_history.set_title(text, color=colour, fontsize=10)
         self.fig.suptitle(f"2D aquifer  –  year {time / SECONDS_PER_YEAR:5.1f}  "
                           f"({injection_status(self.model.wells, time)})")

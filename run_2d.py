@@ -15,6 +15,10 @@ Scenarios
     heterogeneous   one well in rock whose permeability varies
     multi-well      four wells close together
 
+The window shows a 50 km × 50 km area; around it, growing padding cells move
+the model's edge ~230 km away (see model_2d.py). The safety check uses the
+pressure inside the boreholes (see wellbore.py).
+
 The command-line options only set the starting values; in the window
 everything can be changed.
 """
@@ -37,9 +41,14 @@ from co2sim.wells import Well
 # --------------------------------------------------------------------------
 # Fixed settings (edit here)
 # --------------------------------------------------------------------------
-SIZE = 50e3  # the modelled area is SIZE × SIZE [m]
+SIZE = 50e3  # the area we look at is SIZE × SIZE [m]
 N_CELLS = 201  # cells per side (odd, so a centred well sits in the middle of a cell)
 SIMULATED_YEARS = 40
+
+# Growing cells around the area, so the model's edge is far away (~230 km from the
+# well): after decades the pressure signal travels ~100 km. They are not plotted.
+PADDING_CELLS = 20  # per side
+PADDING_GROWTH = 1.3  # each padding cell is 1.3 × wider than the previous one
 
 FAULT_DISTANCE = 2e3  # "fault": distance from the well to the fault [m]
 FAULT_LENGTH = 30e3  # [m]; fluid can flow around the ends of the fault
@@ -120,7 +129,8 @@ def build_simulation(settings):
     params = replace(AquiferParameters(), permeability=settings.permeability_md * MILLIDARCY,
                      porosity=settings.porosity)
     wells, permeability = build_scenario(settings.scenario, params, settings.rate, settings.injection_years)
-    aquifer = Aquifer2D(params, SIZE, SIZE, N_CELLS, N_CELLS, wells, permeability, boundary=settings.boundary)
+    aquifer = Aquifer2D(params, SIZE, SIZE, N_CELLS, N_CELLS, wells, permeability, boundary=settings.boundary,
+                        padding_cells=PADDING_CELLS, padding_growth=PADDING_GROWTH)
 
     dt = pick_time_step(settings.method, aquifer, IMPLICIT_DT_YEARS * SECONDS_PER_YEAR)
     solver = make_solver(settings.method, aquifer, dt)
