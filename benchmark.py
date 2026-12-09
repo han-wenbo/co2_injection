@@ -7,8 +7,12 @@ Run from the project folder:
     python benchmark.py --quick             small and short: only checks that everything runs
     python benchmark.py --label laptop      name of the output files
 
-    other options:  --sizes 201 801 1601    2D grids to test (cells per side)
+    other options:  --sizes 201 801 1601    2D grids to test (core cells per side)
                     --threads 1 2 4 8       numbers of cores for the parallel solver
+                    --padding 0             2D grids without padding cells (default: 20 per side)
+
+The 2D grid is the one of run_2d.py: equal cells in the 50 km × 50 km core and
+growing padding cells around it (see model_2d.py).
 
 The solvers that are compared
 
@@ -18,7 +22,7 @@ The solvers that are compared
 
 What is measured
 
-    1. The real simulation: default 2D grid, 30 years. Also with the implicit
+    1. The real simulation: the 2D grid of run_2d.py, 30 years. Also with the implicit
        method, to see what the choice of method is worth compared with more cores.
     2. Time per time step on grids of growing size, in 1D and in 2D.
        Every solver must give the same pressures as NumPy ("max diff" column).
@@ -59,11 +63,15 @@ PARAMS = AquiferParameters()
 RESULTS = Path("results")
 YEAR = SECONDS_PER_YEAR
 
-SIZE = 50e3  # the aquifer is 50 km long (1D) or 50 km × 50 km (2D), as in run_1d.py / run_2d.py
+SIZE = 50e3  # the 1D strip is 50 km long; the core of the 2D grid is 50 km × 50 km, as in run_2d.py
 WIDTH_1D = 5e3
+PADDING_CELLS = 20  # 2D: growing cells around the core, per side, as in run_2d.py
+PADDING_GROWTH = 1.3
 
-SIZES_1D = [251, 1_000_001]  # 251 is the grid of run_1d.py; the large one only makes sense as a speed test
-SIZES_2D = [201, 401, 801, 1601, 3201]  # 201 is the grid of run_2d.py
+# 1D is the straight strip of model_1d.py. (run_1d.py runs the radial model, which needs an
+# implicit solver: its innermost rings are millimetres thin, so explicit steps would be ~1e-5 s.)
+SIZES_1D = [251, 1_000_001]  # the large one only makes sense as a speed test
+SIZES_2D = [201, 401, 801, 1601, 3201]  # core cells per side; 201 is the grid of run_2d.py
 
 CHECK_STEPS = 50  # every solver runs this many steps and is compared with NumPy
 MIN_SECONDS = 0.5  # a timing run lasts at least this long ...
@@ -114,8 +122,19 @@ def aquifer_1d(n_cells):
     return Aquifer1D(PARAMS, SIZE, WIDTH_1D, n_cells, [Well(x=SIZE / 2)])
 
 
-def aquifer_2d(n_cells):
-    return Aquifer2D(PARAMS, SIZE, SIZE, n_cells, n_cells, [Well(x=SIZE / 2, y=SIZE / 2)])
+def aquifer_2d(n_cells, padding_cells, stop_year=float("inf")):
+    """n_cells × n_cells equal cells in the core, `padding_cells` growing cells around it per side."""
+    well = Well(x=SIZE / 2, y=SIZE / 2, stop_year=stop_year)
+    return Aquifer2D(PARAMS, SIZE, SIZE, n_cells, n_cells, [well],
+                     padding_cells=padding_cells, padding_growth=PADDING_GROWTH)
+
+
+def describe_grid_2d(n_cells, model, padding_cells):
+    rows, columns = model.shape
+    if padding_cells == 0:
+        return f"{n_cells} × {n_cells} = {rows * columns} cells"
+    return (f"{n_cells} × {n_cells} core cells + {padding_cells} padding cells per side "
+            f"= {columns} × {rows} = {rows * columns} cells")
 
 
 # --------------------------------------------------------------------------
@@ -154,9 +173,10 @@ def relative_difference(result, reference):
 # --------------------------------------------------------------------------
 # Part 1: the real simulation
 # --------------------------------------------------------------------------
-def real_simulation(rows, years, report):
-    report(f"\n1) The real simulation: 2D, 201 × 201 cells, one well (1 Mt/yr for 20 years), {years} years")
-    model = Aquifer2D(PARAMS, SIZE, SIZE, 201, 201, [Well(x=SIZE / 2, y=SIZE / 2, stop_year=20)])
+def real_simulation(rows, years, padding_cells, report):
+    model = aquifer_2d(201, padding_cells, stop_year=20)
+    report(f"\n1) The real simulation: 2D, {describe_grid_2d(201, model, padding_cells)}, "
+           f"one well (1 Mt/yr for 20 years), {years} years")
     end_time = years * YEAR
     dt_explicit = 0.9 * max_stable_time_step(model)
     dt_implicit = 0.05 * YEAR
@@ -187,16 +207,16 @@ def real_simulation(rows, years, report):
 # --------------------------------------------------------------------------
 # Part 2: time per step on growing grids
 # --------------------------------------------------------------------------
-def step_timings(rows, sizes_1d, sizes_2d, min_seconds, report):
+def step_timings(rows, sizes_1d, sizes_2d, padding_cells, min_seconds, report):
     report("\n2) Time per time step")
     measurements = []
-    problems = [("1D", n, aquifer_1d) for n in sizes_1d] + [("2D", n, aquifer_2d) for n in sizes_2d]
+    problems = [("1D", n) for n in sizes_1d] + [("2D", n) for n in sizes_2d]
 
-    for dimension, n, make_model in problems:
-        model = make_model(n)
+    for dimension, n in problems:
+        model = aquifer_1d(n) if dimension == "1D" else aquifer_2d(n, padding_cells)
         cells = int(np.prod(model.shape))
         dt = 0.9 * max_stable_time_step(model)
-        grid = f"{n} cells" if dimension == "1D" else f"{n} × {n} = {cells} cells"
+        grid = f"{n} cells" if dimension == "1D" else describe_grid_2d(n, model, padding_cells)
         report(f"\n   {dimension}, {grid}")
         # first measure every solver ...
         reference = None
@@ -309,7 +329,9 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--quick", action="store_true", help="small grids and short runs: a test, not a measurement")
     parser.add_argument("--label", default="laptop", help="name used in the output files (default: laptop)")
-    parser.add_argument("--sizes", type=int, nargs="+", default=SIZES_2D, help="2D grid sizes (cells per side)")
+    parser.add_argument("--sizes", type=int, nargs="+", default=SIZES_2D, help="2D grid sizes (core cells per side)")
+    parser.add_argument("--padding", type=int, default=PADDING_CELLS,
+                        help=f"2D: padding cells per side (default: {PADDING_CELLS}, as in run_2d.py; 0 = none)")
     parser.add_argument("--threads", type=int, nargs="+", default=default_thread_counts(),
                         help="numbers of cores for the parallel solver")
     return parser.parse_args()
@@ -331,8 +353,8 @@ def main():
     describe_machine(report)
     rows = candidates(args.threads)
 
-    real_simulation(rows, years, report)
-    measurements = step_timings(rows, sizes_1d, sizes_2d, min_seconds, report)
+    real_simulation(rows, years, args.padding, report)
+    measurements = step_timings(rows, sizes_1d, sizes_2d, args.padding, min_seconds, report)
 
     base = RESULTS / f"benchmark_{args.label}"
     save_csv(measurements, base.with_suffix(".csv"))

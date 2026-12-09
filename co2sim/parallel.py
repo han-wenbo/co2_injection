@@ -11,6 +11,11 @@ Every cell only READS old pressures and only WRITES its own new value. Within
 one step the cells do not depend on each other, so several cores can update
 different cells at the same time and the result is exactly the same.
 
+This holds for any grid of the 2D model: the loops below never use a cell
+size. Everything that depends on the grid (equal core cells, growing padding
+cells, the rock) is already inside the arrays the model provides, one
+transmissibility per face and one storage per cell.
+
 The time steps themselves cannot run in parallel: step n+1 needs the result
 of step n.
 
@@ -96,10 +101,13 @@ def step_arguments(model):
 
 
 class CachedSource:
-    """model.source(time), rebuilt only when a well is switched on or off.
+    """model.average_source(t_start, t_end), rebuilt only when the injection changes.
 
-    model.source() fills a whole new array on every call. The wells change
-    only a few times per simulation, so we keep the last array and reuse it.
+    The injection is averaged over the time step, exactly as in
+    solvers.ExplicitEuler (see Well.average_volume_rate). model.average_source()
+    fills a whole new array on every call. The injection changes only in the
+    few steps in which a well is switched on or off, so we keep the last array
+    and reuse it.
     """
 
     def __init__(self, model):
@@ -107,12 +115,12 @@ class CachedSource:
         self._rates = None
         self._array = None
 
-    def get(self, time):
+    def get(self, t_start, t_end):
         density = self.model.params.co2_density
-        rates = [well.volume_rate(time, density) for well in self.model.wells]
-        if rates != self._rates:  # a well was switched on or off
+        rates = [well.average_volume_rate(t_start, t_end, density) for well in self.model.wells]
+        if rates != self._rates:  # a well was switched on or off during or before this step
             self._rates = rates
-            self._array = self.model.source(time)
+            self._array = self.model.average_source(t_start, t_end)
         return self._array
 
 
@@ -154,5 +162,6 @@ class ExplicitEulerNumba:
         The returned array is reused two steps later: copy it if you need to keep it.
         """
         new = self._buffers[1] if overpressure is self._buffers[0] else self._buffers[0]
-        self._step(overpressure, new, *self._arguments, self._source.get(time), self.dt)
+        source = self._source.get(time, time + self.dt)
+        self._step(overpressure, new, *self._arguments, source, self.dt)
         return new
