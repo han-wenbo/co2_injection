@@ -58,9 +58,9 @@
 % Corner logo on every slide
 \usebackgroundtemplate{
 \tikz[remember picture,overlay]
-\node[anchor=south east, xshift=-3mm, yshift=4mm]
+\node[anchor=south east, xshift=-3mm, yshift=3.5mm, inner sep=0pt]
   at (current page.south east)
-  {\includegraphics[width=1.2cm]{unilu.png}};}
+  {\includegraphics[height=0.85cm]{unilu.png}};}
 
 \title[Underground Storage of CO$_2$]{Underground Storage of CO$_2$}
 \subtitle{Simulating the pressure in a saline aquifer, in 1D and 2D}
@@ -477,7 +477,49 @@ for j in prange(ny):
 
 
 % =====================================================================
-% 9. Experimental setup
+% 9. Why the 1D model is not parallel
+% =====================================================================
+\begin{frame}{Why the 1D Model Is Not Parallel}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  % 300 rings on a log axis (every 10th edge is drawn): 1.4 cm per factor of 10
+  \fill[sandtop] (0,0) rectangle (9.07,0.7);
+  \foreach \i in {1,...,29} \draw[black!55, line width=0.3pt] (\i*0.3023,0) -- (\i*0.3023,0.7);
+  \draw[black!78, line width=0.55pt] (0,0) rectangle (9.07,0.7);
+  \fill[wellc] (-0.14,0) rectangle (0,0.7);
+  \node[wellc!85!black, font=\sffamily\scriptsize\bfseries, anchor=east] at (-0.2,0.35) {well};
+  \foreach \d/\lab in {0/{0.1\,m}, 1/{1\,m}, 2/{10\,m}, 3/{100\,m}, 4/{1\,km}, 5/{10\,km}, 6/{100\,km}}
+    \draw[black!70] (\d*1.4,0) -- (\d*1.4,-0.1) node[below, inner sep=2pt] {\lab};
+  \node[black!65] at (4.5,-0.72) {distance from the well (each tick: 10 $\times$ farther)};
+  \draw[<-, red!75!black, line width=0.8pt] (0.12,0.76) -- (0.75,1.3) node[right, inner sep=2pt] {thinnest ring: \textbf{5\,mm}};
+  \draw[<-, black!70, line width=0.8pt] (8.92,0.76) -- (8.3,1.3) node[left, inner sep=2pt] {thickest ring: 15\,km};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.3em}
+\begin{center}
+{\footnotesize An explicit step must be shorter than the time the pressure needs to cross the \textbf{thinnest} ring.}\\[8pt]
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}l@{\hspace{2em}}c@{\hspace{2em}}c@{}}
+\toprule
+ & \textbf{explicit} & \textbf{implicit} \\
+\midrule
+time step            & $\approx 10^{-5}$\,s            & 18 days \\
+steps for 20 years   & \hl{$\approx 5 \times 10^{13}$} & 400 \\
+run time on one core & $\approx$ 4.5 years (estimate)   & 0.008\,s \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\vspace{0.2em}
+\begin{itemize}\setlength\itemsep{3pt}
+  \item[\bad] More cores make a step faster, but they cannot make the steps \textbf{fewer}.
+  \item[\good] So the 1D model uses the \textbf{implicit} solver, on one core.
+\end{itemize}
+\end{frame}
+
+
+% =====================================================================
+% 10. Experimental setup
 % =====================================================================
 \begin{frame}{Experimental Setup}
 \begin{center}
@@ -511,7 +553,7 @@ for j in prange(ny):
 \end{frame}
 
 % =====================================================================
-% 10-12. Results of the benchmark (figures are added when the runs are done)
+% 11-13. Results of the benchmark
 % =====================================================================
 \begin{frame}{Results (1/3): More Cores, Faster Steps}
 \begin{center}
@@ -554,7 +596,7 @@ for j in prange(ny):
 \vspace{-0.4em}
 \finding{Best case: a step is \textbf{20.6 times} faster on 28 cores.
 But three of the five grids stay below 8 times.}
-\vspace{2.2em}
+\vspace{2.9em}
 \end{frame}
 
 
@@ -625,49 +667,7 @@ Small grids have too little work per step; large grids are held back by the memo
 \vspace{-0.2em}
 \finding{Compiled and on 16 cores: 1.25\,s instead of 42\,s, \textbf{33 times} faster.
 In 2D the explicit solver even beats the implicit one, from two cores on.}
-\vspace{1.0em}
-\end{frame}
-
-
-% =====================================================================
-% 13. Why the 1D model is not parallel
-% =====================================================================
-\begin{frame}{Why the 1D Model Is Not Parallel}
-\begin{center}
-\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
-  % 300 rings on a log axis (every 10th edge is drawn): 1.4 cm per factor of 10
-  \fill[sandtop] (0,0) rectangle (9.07,0.7);
-  \foreach \i in {1,...,29} \draw[black!55, line width=0.3pt] (\i*0.3023,0) -- (\i*0.3023,0.7);
-  \draw[black!78, line width=0.55pt] (0,0) rectangle (9.07,0.7);
-  \fill[wellc] (-0.14,0) rectangle (0,0.7);
-  \node[wellc!85!black, font=\sffamily\scriptsize\bfseries, anchor=east] at (-0.2,0.35) {well};
-  \foreach \d/\lab in {0/{0.1\,m}, 1/{1\,m}, 2/{10\,m}, 3/{100\,m}, 4/{1\,km}, 5/{10\,km}, 6/{100\,km}}
-    \draw[black!70] (\d*1.4,0) -- (\d*1.4,-0.1) node[below, inner sep=2pt] {\lab};
-  \node[black!65] at (4.5,-0.72) {distance from the well (each tick: 10 $\times$ farther)};
-  \draw[<-, red!75!black, line width=0.8pt] (0.12,0.76) -- (0.75,1.3) node[right, inner sep=2pt] {thinnest ring: \textbf{5\,mm}};
-  \draw[<-, black!70, line width=0.8pt] (8.92,0.76) -- (8.3,1.3) node[left, inner sep=2pt] {thickest ring: 15\,km};
-\end{tikzpicture}
-\end{center}
-\vspace{-0.3em}
-\begin{center}
-{\footnotesize An explicit step must be shorter than the time the pressure needs to cross the \textbf{thinnest} ring.}\\[8pt]
-{\small
-\renewcommand{\arraystretch}{1.25}
-\begin{tabular}{@{}l@{\hspace{2em}}c@{\hspace{2em}}c@{}}
-\toprule
- & \textbf{explicit} & \textbf{implicit} \\
-\midrule
-time step            & $\approx 10^{-5}$\,s            & 18 days \\
-steps for 20 years   & \hl{$\approx 5 \times 10^{13}$} & 400 \\
-run time on one core & $\approx$ 4.5 years (estimate)   & 0.008\,s \\
-\bottomrule
-\end{tabular}}
-\end{center}
-\vspace{0.2em}
-\begin{itemize}\setlength\itemsep{3pt}
-  \item[\bad] More cores make a step faster, but they cannot make the steps \textbf{fewer}.
-  \item[\good] So the 1D model uses the \textbf{implicit} solver, on one core.
-\end{itemize}
+\vspace{2.6em}
 \end{frame}
 
 
@@ -696,7 +696,7 @@ run time on one core & $\approx$ 4.5 years (estimate)   & 0.008\,s \\
 \vspace{0.2em}
 \finding{Every solver agrees with the others and with the exact solution to 0.001\,MPa:
 running in parallel does not change the result. Finer cells do not change it either.}
-\vspace{1.2em}
+\vspace{2.8em}
 \end{frame}
 
 
@@ -739,7 +739,7 @@ running in parallel does not change the result. Finer cells do not change it eit
 \vspace{-0.6em}
 \finding{The geology decides. Between two faults the safe rate is less than half,
 and four wells disturb each other: 1.07 each instead of 1.60.}
-\vspace{1.6em}
+\vspace{3.2em}
 \end{frame}
 
 
