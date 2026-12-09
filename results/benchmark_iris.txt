@@ -1,0 +1,95 @@
+processor    : Intel(R) Xeon(R) Gold 6132 CPU @ 2.60GHz, 28 cores (28 usable by this program)
+software     : Python 3.11.5, NumPy 2.4.6, Numba 0.68.1 (threads: omp)
+
+1) The real simulation: 2D, 201 × 201 cells, one well (1 Mt/yr for 20 years), 30 years
+   solver                       time steps  run time [s]   max diff
+   explicit, NumPy                  100663         38.03    0.0e+00
+   explicit, loop                   100663         15.51    4.7e-14
+   explicit, parallel, 1 core       100663          9.27    4.7e-14
+   explicit, parallel, 2 cores      100663          3.97    4.7e-14
+   explicit, parallel, 4 cores      100663          2.14    4.7e-14
+   explicit, parallel, 8 cores      100663          1.70    4.7e-14
+   explicit, parallel, 16 cores     100663          1.61    4.7e-14
+   explicit, parallel, 28 cores     100663          2.20    4.7e-14
+   implicit (1 core)                   600          3.90    2.5e-03
+   max diff = largest difference to the first row, relative to the largest pressure rise.
+   The implicit method takes much larger steps, so it differs a little more.
+
+2) Time per time step
+
+   1D, 251 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                      10.5 µs              24 M      1.0×               0e+00
+   loop                        2.0 µs             126 M      5.3×      1.0×     4e-20
+   parallel, 1 core            5.2 µs              48 M      2.0×      0.4×     4e-20
+   parallel, 2 cores           7.0 µs              36 M      1.5×      0.3×     4e-20
+   parallel, 4 cores           7.4 µs              34 M      1.4×      0.3×     4e-20
+   parallel, 8 cores           9.1 µs              27 M      1.1×      0.2×     4e-20
+   parallel, 16 cores         10.7 µs              23 M      1.0×      0.2×     4e-20
+   parallel, 28 cores         17.0 µs              15 M      0.6×      0.1×     4e-20
+
+   1D, 1000001 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                     10.02 ms             100 M      1.0×               0e+00
+   loop                       2.35 ms             426 M      4.3×      1.0×     9e-18
+   parallel, 1 core           8.59 ms             116 M      1.2×      0.3×     9e-18
+   parallel, 2 cores          4.33 ms             231 M      2.3×      0.5×     9e-18
+   parallel, 4 cores          2.25 ms             444 M      4.5×      1.0×     9e-18
+   parallel, 8 cores          1.18 ms             849 M      8.5×      2.0×     9e-18
+   parallel, 16 cores        606.9 µs            1648 M     16.5×      3.9×     9e-18
+   parallel, 28 cores        362.8 µs            2756 M     27.6×      6.5×     9e-18
+
+   2D, 201 × 201 = 40401 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                     374.6 µs             108 M      1.0×               0e+00
+   loop                      147.5 µs             274 M      2.5×      0.6×     1e-17
+   parallel, 1 core           92.4 µs             437 M      4.1×      1.0×     1e-17
+   parallel, 2 cores          36.7 µs            1100 M     10.2×      2.5×     1e-17
+   parallel, 4 cores          20.7 µs            1954 M     18.1×      4.5×     1e-17
+   parallel, 8 cores          15.4 µs            2623 M     24.3×      6.0×     1e-17
+   parallel, 16 cores         15.6 µs            2586 M     24.0×      5.9×     1e-17
+   parallel, 28 cores         21.7 µs            1866 M     17.3×      4.3×     1e-17
+
+   2D, 401 × 401 = 160801 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                      1.77 ms              91 M      1.0×               0e+00
+   loop                      573.0 µs             281 M      3.1×      0.6×     5e-17
+   parallel, 1 core          350.0 µs             459 M      5.1×      1.0×     5e-17
+   parallel, 2 cores         179.2 µs             897 M      9.9×      2.0×     5e-17
+   parallel, 4 cores          97.2 µs            1654 M     18.2×      3.6×     5e-17
+   parallel, 8 cores          41.4 µs            3882 M     42.8×      8.4×     5e-17
+   parallel, 16 cores         25.9 µs            6212 M     68.5×     13.5×     5e-17
+   parallel, 28 cores         25.0 µs            6435 M     71.0×     14.0×     5e-17
+
+   2D, 801 × 801 = 641601 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                      9.37 ms              68 M      1.0×               0e+00
+   loop                       2.32 ms             276 M      4.0×      0.8×     2e-16
+   parallel, 1 core           1.84 ms             349 M      5.1×      1.0×     2e-16
+   parallel, 2 cores         965.9 µs             664 M      9.7×      1.9×     2e-16
+   parallel, 4 cores         482.6 µs            1329 M     19.4×      3.8×     2e-16
+   parallel, 8 cores         219.1 µs            2928 M     42.8×      8.4×     2e-16
+   parallel, 16 cores        115.2 µs            5570 M     81.4×     16.0×     2e-16
+   parallel, 28 cores         83.1 µs            7723 M    112.8×     22.1×     2e-16
+
+   2D, 1601 × 1601 = 2563201 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                     48.16 ms              53 M      1.0×               0e+00
+   loop                       9.50 ms             270 M      5.1×      0.9×     3e-17
+   parallel, 1 core           8.84 ms             290 M      5.4×      1.0×     3e-17
+   parallel, 2 cores          4.67 ms             549 M     10.3×      1.9×     3e-17
+   parallel, 4 cores          3.32 ms             772 M     14.5×      2.7×     3e-17
+   parallel, 8 cores          2.15 ms            1193 M     22.4×      4.1×     3e-17
+   parallel, 16 cores         2.12 ms            1209 M     22.7×      4.2×     3e-17
+   parallel, 28 cores         1.88 ms            1360 M     25.6×      4.7×     3e-17
+
+   2D, 3201 × 3201 = 10246401 cells
+   solver               time per step  cells per second  vs NumPy  speed-up  max diff
+   NumPy                    223.94 ms              46 M      1.0×               0e+00
+   loop                      40.45 ms             253 M      5.5×      0.8×     5e-17
+   parallel, 1 core          31.42 ms             326 M      7.1×      1.0×     5e-17
+   parallel, 2 cores         16.15 ms             634 M     13.9×      1.9×     5e-17
+   parallel, 4 cores         13.30 ms             770 M     16.8×      2.4×     5e-17
+   parallel, 8 cores          8.62 ms            1189 M     26.0×      3.6×     5e-17
+   parallel, 16 cores         5.93 ms            1727 M     37.7×      5.3×     5e-17
+   parallel, 28 cores         5.89 ms            1739 M     38.0×      5.3×     5e-17

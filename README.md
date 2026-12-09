@@ -12,8 +12,9 @@ It solves the equation from the project slides,
 ```
 
 with the finite-volume method and three time-stepping schemes (explicit Euler,
-backward Euler, Crank–Nicolson). This is the **sequential (single-core)**
-version; the parallel version will be compared against it.
+backward Euler, Crank–Nicolson). The explicit scheme also exists in a
+**parallel (multi-core)** version; `benchmark.py` compares it with the
+sequential one (see [Sequential vs. parallel](#sequential-vs-parallel)).
 
 ## How to run
 
@@ -35,7 +36,7 @@ cd co2_injection
 ### 3. Install the packages (only the first time)
 
 This creates a private Python environment in the folder `.venv` and installs
-NumPy, SciPy, Matplotlib, Pillow and pytest into it.
+NumPy, SciPy, Matplotlib, Pillow, pytest and Numba into it.
 
 macOS / Linux:
 
@@ -67,6 +68,7 @@ Windows). Your prompt then starts with `(.venv)`.
 | `python run_2d.py --save results/2d.gif` | no window: writes an animation file (`.gif` or `.mp4`) |
 | `python run_1d.py --help` | lists all options |
 | `python validate.py` | compares with exact solutions, saves figures to `results/` |
+| `python benchmark.py` | times the sequential and the parallel solver, saves a table and a figure to `results/` (a few minutes) |
 | `python -m pytest` | runs the automatic tests (takes about a second) |
 
 The window opens **paused at year 0: press Play**. The terminal prints the key
@@ -124,6 +126,7 @@ co2sim/                 the simulation library
   model_2d.py           the aquifer as a grid of cells (map view)
   permeability.py       faults and heterogeneous rock
   solvers.py            time stepping: explicit Euler, backward Euler, Crank–Nicolson
+  parallel.py           the explicit Euler step as a loop over the cells, on one or on several cores (Numba)
   analytical.py         exact solutions (1D line source, Theis) for validation
   plots.py              draws the 1D and 2D pictures
   interactive.py        the interactive window (play, pause, replay, speed, parameters)
@@ -131,9 +134,12 @@ co2sim/                 the simulation library
   summary.py            prints the key numbers before a run
 run_1d.py, run_2d.py    start the window or save an animation (fixed settings at the top)
 validate.py             accuracy and convergence checks, saves figures to results/
+benchmark.py            sequential vs. parallel: run times, saves a table and a figure to results/
+hpc/iris_cpu.sh         job script that runs the benchmark on a 28-core node of the iris cluster
 tests/                  automatic tests (pytest)
 notes/parameters.md     every parameter: value used, literature range, source
 notes/derivation.md     step-by-step derivation from the pressure equation to the code
+notes/presentation_guide.md  everything for the talk: equations, parameters, solvers, safe-injection study, 1D vs. 2D
 notes/safety_limit_*.png  slides: how the safety limit (red line) is derived and checked
 ```
 
@@ -204,17 +210,116 @@ Crank–Nicolson is the most accurate per step, but it can oscillate near the
 well when `dt ≫ dx²/D`, because the well is switched on suddenly. The run
 scripts therefore use backward Euler by default.
 
-## Sequential performance (baseline for the parallel comparison)
+## Sequential vs. parallel
 
-2D default grid (201 × 201 cells), 30 simulated years, one core:
+**What runs in parallel.** In one explicit Euler step every cell only *reads*
+old pressures and only *writes* its own new value. Within a step the cells do
+not depend on each other, so several cores can update different rows of cells
+at the same time and get exactly the same result. The time steps themselves
+stay sequential (step n+1 needs step n). The implicit methods are not
+parallelised: they solve one linear system for all cells together.
 
-| method | time steps | run time |
+`co2sim/parallel.py` writes the step as a loop over the cells and lets
+[Numba](https://numba.pydata.org) compile it twice from the same function: once
+for one core and once with `prange`, which shares the rows between the cores.
+
+```python
+for j in prange(ny):          # the cores share the rows
+    for i in range(nx):
+        ...                   # read old[...] of the four neighbours
+        new[j, i] = p + dt * (inflow + source[j, i]) / storage[j, i]
+```
+
+**How to reproduce.** `python benchmark.py` on a laptop. On the iris cluster,
+copy the project there and run `mkdir -p logs; sbatch hpc/iris_cpu.sh` in the
+project folder (one full node, 28 cores, about 6 minutes).
+Tables, CSV files and figures are saved as `results/benchmark_<label>.*`.
+
+| | laptop | iris node |
 |---|---|---|
-| explicit Euler | 100 663 | ≈ 16 s |
-| backward Euler | 600 | ≈ 1.1 s |
-| Crank–Nicolson | 600 | ≈ 1.2 s |
+| processor | Apple M3: 4 fast + 4 slow cores | 2 × Intel Xeon Gold 6132: 28 cores |
+| threads run by | Numba workqueue | OpenMP |
 
-(measured on the development laptop; run `validate.py` for the 1D numbers)
+### The real simulation
+
+2D default grid (201 × 201 cells), 30 simulated years. Run time in seconds:
+
+| solver | cores | laptop | iris node |
+|---|---|---|---|
+| explicit, NumPy (the original solver) | 1 | 16.9 | 38.0 |
+| explicit, compiled loop | 1 | 6.6 | 15.5 |
+| explicit, parallel loop | 1 | 9.3 | 9.3 |
+| | 2 | 6.1 | 4.0 |
+| | 4 | 5.1 | 2.1 |
+| | 8 | 6.0 | 1.7 |
+| | 16 | – | 1.6 |
+| | 28 | – | 2.2 |
+| implicit (backward Euler) | 1 | 1.3 | 3.9 |
+
+The explicit runs take 100 663 time steps, the implicit run 600. All explicit
+solvers give the same pressures (largest relative difference 5e-14).
+
+### Speed-up of one time step
+
+Speed-up compared with the fastest run of the compiled loop on **one** core,
+so it only shows what the extra cores are worth.
+
+iris node:
+
+| 2D grid | 2 cores | 4 | 8 | 16 | 28 |
+|---|---|---|---|---|---|
+| 201 × 201 | 2.5 | 4.5 | 6.0 | 5.9 | 4.3 |
+| 401 × 401 | 2.0 | 3.6 | 8.4 | 13.5 | 14.0 |
+| 801 × 801 | 1.9 | 3.8 | 8.4 | 16.0 | 22.1 |
+| 1601 × 1601 | 1.9 | 2.7 | 4.1 | 4.2 | 4.7 |
+| 3201 × 3201 | 1.9 | 2.4 | 3.6 | 5.3 | 5.3 |
+
+laptop:
+
+| 2D grid | 2 cores | 4 | 8 |
+|---|---|---|---|
+| 201 × 201 | 1.1 | 1.3 | 1.1 |
+| 401 × 401 | 1.7 | 2.6 | 2.4 |
+| 801 × 801 | 1.8 | 2.2 | 2.6 |
+| 1601 × 1601 | 1.8 | 2.1 | 2.4 |
+| 3201 × 3201 | 1.7 | 2.0 | 2.2 |
+
+1D, time of one step:
+
+| 1D grid | machine | one core | parallel |
+|---|---|---|---|
+| 251 cells (grid of `run_1d.py`) | laptop | 0.9 µs | 25 µs (1 core) … 41 µs (8 cores): **slower** |
+| | iris node | 2.0 µs | 5 µs (1 core) … 17 µs (28 cores): **slower** |
+| 1 000 001 cells (speed test only) | laptop | 1.14 ms | 0.62 ms on 8 cores: 1.8× |
+| | iris node | 2.35 ms | 0.36 ms on 28 cores: 6.5× |
+
+![time per step and speed-up on the iris node](results/benchmark_iris.png)
+
+### What the numbers say
+
+* **Same result.** The parallel solver gives the same pressures as the
+  sequential one; `tests/test_parallel.py` checks this.
+* **Small problems do not get faster.** Starting the threads costs a fixed
+  time for every step (about 25 µs on the laptop, 5 µs on iris). With 251 cells
+  the whole step takes 1–2 µs, so the parallel version is slower.
+* **Medium grids scale best.** 801 × 801 cells: 22× on 28 cores.
+* **Large grids stop at about 5×** on iris and 2–2.5× on the laptop. The
+  likely reason: every cell update reads seven arrays and writes one, and all
+  cores share the same connection to the memory. Once the arrays no longer fit
+  into the processor's caches, moving the data is the bottleneck, not computing.
+* **Sometimes slightly more than the number of cores** (for example 2.5× on
+  2 cores). The likely reason: every core brings its own cache, so with more
+  cores a larger part of the data fits into the caches.
+* **The method matters as much as the cores.** On the laptop the implicit
+  method on one core (1.3 s) beats the best explicit run (5.1 s on 4 cores).
+  On the iris node the explicit method on 16 cores (1.6 s) is faster than the
+  implicit method on one core (3.9 s).
+* **Compiling the loop already helps on one core**: 2.4–5.5× faster than the
+  NumPy version in 2D.
+
+The laptop has four fast and four slow cores and was not completely idle
+during the measurement, so its numbers vary more from run to run than those
+of the cluster node.
 
 ## Assumptions and limitations
 
