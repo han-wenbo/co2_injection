@@ -9,10 +9,13 @@ Run from the project folder:
 
     other options:  --sizes 201 801 1601    2D grids to test (core cells per side)
                     --threads 1 2 4 8       numbers of cores for the parallel solver
-                    --padding 0             2D grids without padding cells (default: 20 per side)
+                    --padding 0             2D grids without padding cells
 
 The 2D grid is the one of run_2d.py: equal cells in the 50 km × 50 km core and
-growing padding cells around it (see model_2d.py).
+growing padding cells around it (see model_2d.py). Finer grids cut the same
+area into smaller cells: the core stays 50 km × 50 km, and the number of
+padding cells is chosen so that the model's edge stays about 230 km from the
+well.
 
 The solvers that are compared
 
@@ -24,8 +27,13 @@ What is measured
 
     1. The real simulation: the 2D grid of run_2d.py, 30 years. Also with the implicit
        method, to see what the choice of method is worth compared with more cores.
-    2. Time per time step on grids of growing size, in 1D and in 2D.
+    2. Time per time step on 2D grids of growing size.
        Every solver must give the same pressures as NumPy ("max diff" column).
+    3. The 1D ring model of run_1d.py with more and more rings: the implicit
+       method on one core, and what an explicit run WOULD cost. Its innermost
+       rings are so thin that explicit steps must be tiny, so the explicit
+       solver (the one that can run in parallel) is only timed for a few steps
+       and the full run is an estimate.
 
 "speed-up" always compares with the fastest run on ONE core of the compiled
 loop ("loop" or "parallel, 1 core", whichever is faster), so that it only
@@ -52,10 +60,10 @@ import matplotlib.pyplot as plt
 import numba
 import numpy as np
 
-from co2sim.model_1d import Aquifer1D
 from co2sim.model_2d import Aquifer2D
+from co2sim.model_radial import AquiferRadial
 from co2sim.parallel import ExplicitEulerNumba, explicit_step_1d_parallel
-from co2sim.parameters import SECONDS_PER_YEAR, AquiferParameters
+from co2sim.parameters import MPA, SECONDS_PER_YEAR, AquiferParameters
 from co2sim.solvers import BackwardEuler, ExplicitEuler, max_stable_time_step, number_of_steps, run_to_end
 from co2sim.wells import Well
 
@@ -63,15 +71,18 @@ PARAMS = AquiferParameters()
 RESULTS = Path("results")
 YEAR = SECONDS_PER_YEAR
 
-SIZE = 50e3  # the 1D strip is 50 km long; the core of the 2D grid is 50 km × 50 km, as in run_2d.py
-WIDTH_1D = 5e3
-PADDING_CELLS = 20  # 2D: growing cells around the core, per side, as in run_2d.py
+# 2D: the grid of run_2d.py
+SIZE = 50e3  # the core is 50 km × 50 km
+DEFAULT_CORE_CELLS = 201  # equal cells per side in the core
+PADDING_CELLS = 20  # growing cells around the core, per side
 PADDING_GROWTH = 1.3
+SIZES_2D = [201, 401, 801, 1601, 3201]  # core cells per side
 
-# 1D is the straight strip of model_1d.py. (run_1d.py runs the radial model, which needs an
-# implicit solver: its innermost rings are millimetres thin, so explicit steps would be ~1e-5 s.)
-SIZES_1D = [251, 1_000_001]  # the large one only makes sense as a speed test
-SIZES_2D = [201, 401, 801, 1601, 3201]  # core cells per side; 201 is the grid of run_2d.py
+# 1D: the ring model of run_1d.py
+OUTER_RADIUS = 300e3  # [m]
+RING_COUNTS = [300, 3_000, 30_000, 300_000]  # 300 is the grid of run_1d.py
+INJECTION_YEARS = 20
+IMPLICIT_DT_YEARS = 0.05
 
 CHECK_STEPS = 50  # every solver runs this many steps and is compared with NumPy
 MIN_SECONDS = 0.5  # a timing run lasts at least this long ...
@@ -110,31 +121,57 @@ def is_compiled_loop(name):
 
 
 def default_thread_counts():
-    """1, 2, 4, 8, ... up to the number of cores this program may use."""
+    """1, 2, 4, 8, ... up to the number of cores this program may use, and half of them.
+
+    Half of the cores is one of the two processors of a two-processor node
+    (14 of 28 on iris): it shows what crossing to the second processor costs.
+    """
     available = numba.config.NUMBA_NUM_THREADS
-    return [n for n in (1, 2, 4, 8, 16, 32, 64) if n < available] + [available]
+    counts = {n for n in (1, 2, 4, 8, 16, 32, 64) if n < available} | {available}
+    if available >= 4:
+        counts.add(available // 2)
+    return sorted(counts)
 
 
 # --------------------------------------------------------------------------
 # The test problems
 # --------------------------------------------------------------------------
-def aquifer_1d(n_cells):
-    return Aquifer1D(PARAMS, SIZE, WIDTH_1D, n_cells, [Well(x=SIZE / 2)])
+def padding_extent(cell_size, n_padding):
+    """Total width [m] of n_padding cells, each PADDING_GROWTH times wider than the one before it."""
+    return cell_size * sum(PADDING_GROWTH**k for k in range(1, n_padding + 1))
+
+
+def padding_cells_for(n_cells):
+    """Padding cells per side that put the model's edge as far away as in run_2d.py (~230 km from the well).
+
+    Finer core cells start with thinner padding cells, so they need a few more of them.
+    """
+    target = padding_extent(SIZE / DEFAULT_CORE_CELLS, PADDING_CELLS) * (1 - 1e-9)
+    n_padding = 1
+    while padding_extent(SIZE / n_cells, n_padding) < target:
+        n_padding += 1
+    return n_padding
 
 
 def aquifer_2d(n_cells, padding_cells, stop_year=float("inf")):
-    """n_cells × n_cells equal cells in the core, `padding_cells` growing cells around it per side."""
+    """n_cells × n_cells equal cells in the core, `padding_cells` growing cells around it per side.
+
+    padding_cells=None chooses the number that keeps the edge ~230 km from the well.
+    """
+    if padding_cells is None:
+        padding_cells = padding_cells_for(n_cells)
     well = Well(x=SIZE / 2, y=SIZE / 2, stop_year=stop_year)
     return Aquifer2D(PARAMS, SIZE, SIZE, n_cells, n_cells, [well],
                      padding_cells=padding_cells, padding_growth=PADDING_GROWTH)
 
 
-def describe_grid_2d(n_cells, model, padding_cells):
+def describe_grid_2d(n_cells, model):
     rows, columns = model.shape
-    if padding_cells == 0:
+    if model.padding_cells == 0:
         return f"{n_cells} × {n_cells} = {rows * columns} cells"
-    return (f"{n_cells} × {n_cells} core cells + {padding_cells} padding cells per side "
-            f"= {columns} × {rows} = {rows * columns} cells")
+    edge_km = (model.outer_extent[1] - SIZE / 2) / 1e3  # from the well in the centre to the outer edge
+    return (f"{n_cells} × {n_cells} core cells + {model.padding_cells} padding cells per side "
+            f"(edge {edge_km:.0f} km from the well) = {columns} × {rows} = {rows * columns} cells")
 
 
 # --------------------------------------------------------------------------
@@ -174,8 +211,8 @@ def relative_difference(result, reference):
 # Part 1: the real simulation
 # --------------------------------------------------------------------------
 def real_simulation(rows, years, padding_cells, report):
-    model = aquifer_2d(201, padding_cells, stop_year=20)
-    report(f"\n1) The real simulation: 2D, {describe_grid_2d(201, model, padding_cells)}, "
+    model = aquifer_2d(DEFAULT_CORE_CELLS, padding_cells, stop_year=20)
+    report(f"\n1) The real simulation: 2D, {describe_grid_2d(DEFAULT_CORE_CELLS, model)}, "
            f"one well (1 Mt/yr for 20 years), {years} years")
     end_time = years * YEAR
     dt_explicit = 0.9 * max_stable_time_step(model)
@@ -207,17 +244,16 @@ def real_simulation(rows, years, padding_cells, report):
 # --------------------------------------------------------------------------
 # Part 2: time per step on growing grids
 # --------------------------------------------------------------------------
-def step_timings(rows, sizes_1d, sizes_2d, padding_cells, min_seconds, report):
-    report("\n2) Time per time step")
+def step_timings(rows, sizes_2d, padding_cells, min_seconds, report):
+    report("\n2) Time per time step (explicit Euler, 2D)")
     measurements = []
-    problems = [("1D", n) for n in sizes_1d] + [("2D", n) for n in sizes_2d]
 
-    for dimension, n in problems:
-        model = aquifer_1d(n) if dimension == "1D" else aquifer_2d(n, padding_cells)
+    for n in sizes_2d:
+        dimension = "2D"
+        model = aquifer_2d(n, padding_cells)
         cells = int(np.prod(model.shape))
         dt = 0.9 * max_stable_time_step(model)
-        grid = f"{n} cells" if dimension == "1D" else describe_grid_2d(n, model, padding_cells)
-        report(f"\n   {dimension}, {grid}")
+        report(f"\n   {describe_grid_2d(n, model)}")
         # first measure every solver ...
         reference = None
         timed = []
@@ -242,7 +278,8 @@ def step_timings(rows, sizes_1d, sizes_2d, padding_cells, min_seconds, report):
             report(f"   {row.name:19s} {format_seconds(step_seconds):>14s} {cells / step_seconds / 1e6:15.0f} M "
                    f"{numpy_seconds / step_seconds:8.1f}× {shown} {difference:9.0e}")
             measurements.append({
-                "dimension": dimension, "cells_per_side": n, "cells": cells, "solver": row.name,
+                "dimension": dimension, "cells_per_side": n, "padding_cells": model.padding_cells,
+                "cells": cells, "solver": row.name,
                 "threads": row.threads, "steps": steps, "seconds_per_step": step_seconds,
                 "cells_per_second": cells / step_seconds, "speedup_vs_numpy": numpy_seconds / step_seconds,
                 "speedup_vs_one_core": speedup, "max_relative_difference": difference,
@@ -254,6 +291,54 @@ def format_seconds(seconds):
     if seconds < 1e-3:
         return f"{seconds * 1e6:.1f} µs"
     return f"{seconds * 1e3:.2f} ms"
+
+
+def format_duration(seconds):
+    """A long run time in the unit that fits: seconds, hours, days or years."""
+    if seconds < 120:
+        return f"{seconds:.1f} s"
+    if seconds < 2 * 86400:
+        return f"{seconds / 3600:.1f} hours"
+    if seconds < 2 * YEAR:
+        return f"{seconds / 86400:.0f} days"
+    return f"{seconds / YEAR:.2g} years"
+
+
+# --------------------------------------------------------------------------
+# Part 3: the 1D ring model
+# --------------------------------------------------------------------------
+def ring_model_timings(ring_counts, years, min_seconds, report):
+    report(f"\n3) The 1D ring model: one well (1 Mt/yr), rings from the borehole wall to "
+           f"{OUTER_RADIUS / 1e3:.0f} km, {years} years of injection, one core")
+    report(f"   implicit = backward Euler with dt = {IMPLICIT_DT_YEARS} year, the whole run (fastest of 3).")
+    report("   explicit = the compiled loop: only a few steps are timed, the whole run is an estimate.")
+    report(f"   {'rings':>7s} {'thinnest ring':>14s} | {'steps':>6s} {'run time':>10s} {'borehole':>11s} | "
+           f"{'largest step':>13s} {'steps':>8s} {'per step':>9s} {'whole run':>12s}")
+    report(f"   {'':7s} {'':14s} | {'implicit':^29s} | {'explicit':^45s}")
+
+    numba.set_num_threads(1)
+    end_time = years * YEAR
+    dt_implicit = IMPLICIT_DT_YEARS * YEAR
+    for n in ring_counts:
+        model = AquiferRadial(PARAMS, Well(x=0.0), OUTER_RADIUS, n)
+
+        implicit_seconds = float("inf")
+        for _ in range(3):
+            start = time.perf_counter()
+            pressure = run_to_end(model, BackwardEuler(model, dt_implicit), end_time)  # with the LU factorisation
+            implicit_seconds = min(implicit_seconds, time.perf_counter() - start)
+        borehole = model.highest_pressure(pressure, end_time)
+
+        dt_explicit = 0.9 * max_stable_time_step(model)
+        explicit_steps = end_time / dt_explicit
+        solver = ExplicitEulerNumba(model, dt_explicit, parallel=False)
+        run_steps(solver, model, 3)  # warm-up
+        step_seconds, _ = seconds_per_step(solver, model, min_seconds)
+
+        report(f"   {n:7d} {model.cell_widths[0] * 1e3:11.2g} mm | {number_of_steps(end_time, dt_implicit):6d} "
+               f"{implicit_seconds:8.3f} s {borehole / MPA:7.3f} MPa | {dt_explicit:11.1e} s {explicit_steps:8.1e} "
+               f"{format_seconds(step_seconds):>9s} {format_duration(explicit_steps * step_seconds):>12s}")
+    report("   borehole = pressure inside the borehole at the end of the injection (the number the safety check uses).")
 
 
 # --------------------------------------------------------------------------
@@ -310,7 +395,8 @@ def save_figure(measurements, path, title):
     for n in dict.fromkeys(m["cells_per_side"] for m in in_2d):
         points = [m for m in in_2d if m["cells_per_side"] == n and m["solver"].startswith("parallel")]
         threads = [m["threads"] for m in points]
-        ax_speedup.plot(threads, [m["speedup_vs_one_core"] for m in points], "o-", label=f"{n} × {n} cells")
+        kind = "core cells" if points[0]["padding_cells"] else "cells"
+        ax_speedup.plot(threads, [m["speedup_vs_one_core"] for m in points], "o-", label=f"{n} × {n} {kind}")
         most_threads = max(most_threads, *threads)
     ax_speedup.plot([1, most_threads], [1, most_threads], "k--", label="ideal")
     ax_speedup.set_xlabel("number of cores")
@@ -330,8 +416,9 @@ def parse_arguments():
     parser.add_argument("--quick", action="store_true", help="small grids and short runs: a test, not a measurement")
     parser.add_argument("--label", default="laptop", help="name used in the output files (default: laptop)")
     parser.add_argument("--sizes", type=int, nargs="+", default=SIZES_2D, help="2D grid sizes (core cells per side)")
-    parser.add_argument("--padding", type=int, default=PADDING_CELLS,
-                        help=f"2D: padding cells per side (default: {PADDING_CELLS}, as in run_2d.py; 0 = none)")
+    parser.add_argument("--padding", type=int, default=None,
+                        help="2D: padding cells per side for every grid; 0 = none "
+                             "(default: as many as keep the edge ~230 km from the well, 20 for the 201 grid)")
     parser.add_argument("--threads", type=int, nargs="+", default=default_thread_counts(),
                         help="numbers of cores for the parallel solver")
     return parser.parse_args()
@@ -346,15 +433,16 @@ def main():
         print(line, flush=True)
         lines.append(line)
 
-    sizes_1d, sizes_2d, years, min_seconds = SIZES_1D, args.sizes, 30, MIN_SECONDS
+    sizes_2d, ring_counts, years, injection_years, min_seconds = args.sizes, RING_COUNTS, 30, INJECTION_YEARS, MIN_SECONDS
     if args.quick:
-        sizes_1d, sizes_2d, years, min_seconds = [251], [51, 101], 1, 0.02
+        sizes_2d, ring_counts, years, injection_years, min_seconds = [51, 101], [300, 3_000], 1, 1, 0.02
 
     describe_machine(report)
     rows = candidates(args.threads)
 
     real_simulation(rows, years, args.padding, report)
-    measurements = step_timings(rows, sizes_1d, sizes_2d, args.padding, min_seconds, report)
+    measurements = step_timings(rows, sizes_2d, args.padding, min_seconds, report)
+    ring_model_timings(ring_counts, injection_years, min_seconds, report)
 
     base = RESULTS / f"benchmark_{args.label}"
     save_csv(measurements, base.with_suffix(".csv"))
