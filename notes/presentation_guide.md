@@ -749,18 +749,19 @@ methods are not parallelised: they solve one system for all cells together.
 Numba twice from the same function, once for one core and once with `prange`
 (the cores share the rows).
 
-**Machines.** Laptop: Apple M3 (4 fast + 4 slow cores). HPC: one node of the
-iris cluster, 2 × Intel Xeon Gold 6132 = 28 cores.
+**Machine.** One node of the iris cluster: 2 × Intel Xeon Gold 6132 = 28 cores.
 
 **The real simulation** (2D, 201 × 201, 30 years), run time in seconds:
 
-| solver | cores | laptop | iris node |
-|---|---|---|---|
-| explicit, NumPy | 1 | 16.9 | 38.0 |
-| explicit, compiled loop | 1 | 6.6 | 15.5 |
-| explicit, parallel | 4 | 5.1 | 2.1 |
-| explicit, parallel | 16 | – | 1.6 |
-| implicit (backward Euler) | 1 | 1.3 | 3.9 |
+| solver | cores | run time [s] |
+|---|---|---|
+| explicit, NumPy | 1 | 38.0 |
+| explicit, compiled loop | 1 | 15.5 |
+| explicit, parallel | 1 | 9.3 |
+| explicit, parallel | 2 | 4.0 |
+| explicit, parallel | 4 | 2.1 |
+| explicit, parallel | 16 | 1.6 |
+| implicit (backward Euler) | 1 | 3.9 |
 
 **Speed-up of one step on the iris node** (compared with the fastest one-core run):
 
@@ -773,13 +774,13 @@ iris cluster, 2 × Intel Xeon Gold 6132 = 28 cores.
 **What it says.**
 
 * Same pressures as the sequential solver (difference $5\cdot10^{-14}$).
-* Tiny problems get slower: with 251 cells a step takes 1–2 µs, starting the
-  threads costs 5–25 µs.
+* Tiny problems get slower: with 251 cells a step takes 2 µs on one core; the
+  parallel step takes 5–17 µs, because starting the threads costs a fixed time.
 * Medium grids scale best: 22× on 28 cores.
 * Very large grids stop near 5×; the likely reason is that all cores share the
   same memory connection (not verified).
-* The method matters as much as the cores: on the laptop the implicit solver on
-  one core beats the best parallel explicit run.
+* The method matters as much as the cores: the implicit solver on one core
+  (3.9 s) is as fast as the explicit one on two cores (4.0 s).
 
   Full tables and the figure: README, section "Sequential vs. parallel";
   `results/benchmark_iris.png`.

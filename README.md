@@ -230,96 +230,101 @@ for j in prange(ny):          # the cores share the rows
         new[j, i] = p + dt * (inflow + source[j, i]) / storage[j, i]
 ```
 
-**How to reproduce.** `python benchmark.py` on a laptop. On the iris cluster,
-copy the project there and run `mkdir -p logs; sbatch hpc/iris_cpu.sh` in the
-project folder (one full node, 28 cores, about 6 minutes).
+**How to reproduce.** On the iris cluster, copy the project there and run
+`mkdir -p logs; sbatch hpc/iris_cpu.sh` in the project folder (one full node,
+28 cores, about 6 minutes). On any other machine: `python benchmark.py --label <name>`.
 Tables, CSV files and figures are saved as `results/benchmark_<label>.*`.
 
-| | laptop | iris node |
-|---|---|---|
-| processor | Apple M3: 4 fast + 4 slow cores | 2 × Intel Xeon Gold 6132: 28 cores |
-| threads run by | Numba workqueue | OpenMP |
+**Machine.** One node of the iris cluster: 2 × Intel Xeon Gold 6132 = 28 cores.
+The threads are run by OpenMP.
+
+**Grid.** The 2D grid is the one of `run_2d.py`: a core of equal cells over
+50 km × 50 km, surrounded by padding cells that each are 1.3 times wider than
+the one before, until the open edge is at least 229 km from the well. For the
+larger grids the same area is cut into finer cells; the padding then gets more
+cells, so that the edge stays as far away.
 
 ### The real simulation
 
-2D default grid (201 × 201 cells), 30 simulated years. Run time in seconds:
+2D default grid (201 × 201 core cells + 20 padding cells per side = 241 × 241 =
+58 081 cells), one well, 30 simulated years. Run time in seconds:
 
-| solver | cores | laptop | iris node |
-|---|---|---|---|
-| explicit, NumPy (the original solver) | 1 | 16.9 | 38.0 |
-| explicit, compiled loop | 1 | 6.6 | 15.5 |
-| explicit, parallel loop | 1 | 9.3 | 9.3 |
-| | 2 | 6.1 | 4.0 |
-| | 4 | 5.1 | 2.1 |
-| | 8 | 6.0 | 1.7 |
-| | 16 | – | 1.6 |
-| | 28 | – | 2.2 |
-| implicit (backward Euler) | 1 | 1.3 | 3.9 |
+| solver | cores | run time [s] |
+|---|---|---|
+| explicit, NumPy (the original solver) | 1 | 41.86 |
+| explicit, compiled loop | 1 | 14.48 |
+| explicit, parallel loop | 1 | 8.66 |
+| | 2 | 4.68 |
+| | 4 | 2.01 |
+| | 8 | 1.35 |
+| | 14 | 1.27 |
+| | 16 | 1.25 |
+| | 28 | 1.64 |
+| implicit (backward Euler) | 1 | 6.38 |
 
-The explicit runs take 100 663 time steps, the implicit run 600. All explicit
-solvers give the same pressures (largest relative difference 5e-14).
+The explicit runs take 67 109 time steps, the implicit run 600. All explicit
+solvers give the same pressures (largest relative difference 9e-15).
 
 ### Speed-up of one time step
 
 Speed-up compared with the fastest run of the compiled loop on **one** core,
 so it only shows what the extra cores are worth.
 
-iris node:
-
-| 2D grid | 2 cores | 4 | 8 | 16 | 28 |
-|---|---|---|---|---|---|
-| 201 × 201 | 2.5 | 4.5 | 6.0 | 5.9 | 4.3 |
-| 401 × 401 | 2.0 | 3.6 | 8.4 | 13.5 | 14.0 |
-| 801 × 801 | 1.9 | 3.8 | 8.4 | 16.0 | 22.1 |
-| 1601 × 1601 | 1.9 | 2.7 | 4.1 | 4.2 | 4.7 |
-| 3201 × 3201 | 1.9 | 2.4 | 3.6 | 5.3 | 5.3 |
-
-laptop:
-
-| 2D grid | 2 cores | 4 | 8 |
-|---|---|---|---|
-| 201 × 201 | 1.1 | 1.3 | 1.1 |
-| 401 × 401 | 1.7 | 2.6 | 2.4 |
-| 801 × 801 | 1.8 | 2.2 | 2.6 |
-| 1601 × 1601 | 1.8 | 2.1 | 2.4 |
-| 3201 × 3201 | 1.7 | 2.0 | 2.2 |
-
-1D, time of one step:
-
-| 1D grid | machine | one core | parallel |
-|---|---|---|---|
-| 251 cells (grid of `run_1d.py`) | laptop | 0.9 µs | 25 µs (1 core) … 41 µs (8 cores): **slower** |
-| | iris node | 2.0 µs | 5 µs (1 core) … 17 µs (28 cores): **slower** |
-| 1 000 001 cells (speed test only) | laptop | 1.14 ms | 0.62 ms on 8 cores: 1.8× |
-| | iris node | 2.35 ms | 0.36 ms on 28 cores: 6.5× |
+| core cells | all cells | 2 cores | 4 | 8 | 14 | 16 | 28 |
+|---|---|---|---|---|---|---|---|
+| 201 × 201 | 58 081 | 1.9 | 4.5 | 6.6 | 7.3 | 6.9 | 5.9 |
+| 401 × 401 | 199 809 | 2.0 | 3.8 | 7.5 | 13.0 | 14.0 | 14.1 |
+| 801 × 801 | 727 609 | 1.9 | 4.2 | 8.4 | 14.5 | 15.8 | 20.6 |
+| 1601 × 1601 | 2 745 649 | 1.9 | 2.6 | 5.0 | 5.8 | 4.6 | 4.9 |
+| 3201 × 3201 | 10 647 169 | 1.9 | 2.5 | 4.6 | 7.1 | 7.0 | 7.2 |
 
 ![time per step and speed-up on the iris node](results/benchmark_iris.png)
+
+### The 1D ring model
+
+The 1D model (`co2sim/model_radial.py`) has rings from the borehole wall
+(0.1 m) to 300 km, and the thinnest ring is 5 mm thick. An explicit step must
+be shorter than the time the pressure needs to cross the thinnest ring, so the
+explicit method cannot be used here, however many cores there are. One well,
+20 years of injection, one core:
+
+| rings | thinnest ring | implicit: steps | run time | explicit: largest step | steps | run time (estimate) |
+|---|---|---|---|---|---|---|
+| 300 (grid of `run_1d.py`) | 5.1 mm | 400 | 0.008 s | 1.3e-5 s | 4.8e13 | 4.5 years |
+| 3 000 | 0.5 mm | 400 | 0.029 s | 1.1e-7 s | 5.5e15 | 1 800 years |
+| 30 000 | 0.05 mm | 400 | 0.27 s | 1.1e-9 s | 5.6e17 | 1.3 million years |
+| 300 000 | 0.005 mm | 400 | 3.1 s | 1.1e-11 s | 5.6e19 | 1.2 billion years |
+
+The explicit run time is an estimate: a few steps are timed and multiplied by
+the number of steps. All implicit runs give the same pressure in the borehole
+after 20 years: 20.134 MPa.
 
 ### What the numbers say
 
 * **Same result.** The parallel solver gives the same pressures as the
   sequential one; `tests/test_parallel.py` checks this.
-* **Small problems do not get faster.** Starting the threads costs a fixed
-  time for every step (about 25 µs on the laptop, 5 µs on iris). With 251 cells
-  the whole step takes 1–2 µs, so the parallel version is slower.
-* **Medium grids scale best.** 801 × 801 cells: 22× on 28 cores.
-* **Large grids stop at about 5×** on iris and 2–2.5× on the laptop. The
-  likely reason: every cell update reads seven arrays and writes one, and all
-  cores share the same connection to the memory. Once the arrays no longer fit
-  into the processor's caches, moving the data is the bottleneck, not computing.
-* **Sometimes slightly more than the number of cores** (for example 2.5× on
-  2 cores). The likely reason: every core brings its own cache, so with more
+* **Medium grids scale best.** 801 × 801 core cells: 20.6× on 28 cores.
+* **Small grids stop early.** On the default grid one step takes 130 µs on one
+  core and about 20 µs on 8 to 28 cores: 7.3× on 14 cores, but only 5.9× on 28.
+  The likely reason: sharing the work between the threads costs a fixed time
+  for every step, and with so little work per step that time is no longer small.
+* **Large grids stop at 5–7×, and 28 cores are no faster than 14.** The likely
+  reason: every cell update reads six arrays and writes one (56 bytes per
+  cell), and all cores share the same connection to the memory. With
+  1601 × 1601 core cells these arrays take 154 MB, but the caches of the node
+  hold only about 66 MB (1 MB per core and 19 MB per processor). Once the
+  arrays no longer fit into the caches, moving the data is the bottleneck, not
+  computing.
+* **Sometimes slightly more than the number of cores** (for example 4.5× on
+  4 cores). The likely reason: every core brings its own cache, so with more
   cores a larger part of the data fits into the caches.
-* **The method matters as much as the cores.** On the laptop the implicit
-  method on one core (1.3 s) beats the best explicit run (5.1 s on 4 cores).
-  On the iris node the explicit method on 16 cores (1.6 s) is faster than the
-  implicit method on one core (3.9 s).
-* **Compiling the loop already helps on one core**: 2.4–5.5× faster than the
+* **In 2D more cores win, in 1D only the better method works.** On the default
+  2D grid the implicit method needs 6.4 s on one core; the explicit method
+  beats it from two cores on (4.7 s) and reaches 1.25 s on 16 cores. On the 1D
+  ring model the explicit method would need 4.8e13 time steps (about 4.5 years
+  of computing), the implicit method 400 steps (0.008 s).
+* **Compiling the loop already helps on one core**: 2.5–5.1× faster than the
   NumPy version in 2D.
-
-The laptop has four fast and four slow cores and was not completely idle
-during the measurement, so its numbers vary more from run to run than those
-of the cluster node.
 
 ## Assumptions and limitations
 
