@@ -67,6 +67,7 @@ class SnapshotCache:
     """Runs a simulation only as far as needed and remembers every snapshot."""
 
     def __init__(self, model, solver, end_time, snapshot_interval):
+        self.model = model
         self._snapshots = simulate(model, solver, end_time, snapshot_interval)
         self.count = count_snapshots(end_time, solver.dt, snapshot_interval)
         self.years_between = steps_per_snapshot(solver.dt, snapshot_interval) * solver.dt / SECONDS_PER_YEAR
@@ -75,7 +76,7 @@ class SnapshotCache:
         self.times = []  # [s]
         self.pressures = []  # [Pa]
         self.years = []  # same as times, in years (for the history line)
-        self.highest = []  # highest pressure in the aquifer at each snapshot [MPa]
+        self.highest = []  # highest pressure (inside the wells) at each snapshot [MPa]
 
     def index_at(self, year):
         """Number of the last snapshot at or before `year`."""
@@ -88,7 +89,7 @@ class SnapshotCache:
             self.times.append(time)
             self.pressures.append(pressure.astype(np.float32))  # half the memory, precise enough to draw
             self.years.append(time / SECONDS_PER_YEAR)
-            self.highest.append(pressure.max() / MPA)
+            self.highest.append(self.model.highest_pressure(pressure, time) / MPA)
         return self.times[index], self.pressures[index]
 
 

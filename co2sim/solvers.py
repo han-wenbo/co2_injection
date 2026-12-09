@@ -56,8 +56,10 @@ class ExplicitEuler:
         self.dt = dt
 
     def step(self, overpressure, time):
+        # injection averaged over this step (exact even if a well switches on/off mid-step)
+        q = self.model.average_source(time, time + self.dt)
         # rate of change of every cell's pressure [Pa/s], using the OLD pressure
-        rate = (self.model.net_inflow(overpressure) + self.model.source(time)) / self.model.storage
+        rate = (self.model.net_inflow(overpressure) + q) / self.model.storage
         return overpressure + self.dt * rate
 
 
@@ -68,10 +70,16 @@ class ThetaMethod:
     L = flow matrix. Evaluate the right-hand side as a weighted average of
     the old and the new time (weight θ for the new one):
 
-        (S/dt + θ·L) Δp_new = (S/dt − (1−θ)·L) Δp_old + θ·q_new + (1−θ)·q_old
+        (S/dt + θ·L) Δp_new = (S/dt − (1−θ)·L) Δp_old + q_step
 
     θ = 1   → backward Euler
     θ = 1/2 → Crank–Nicolson
+
+    q_step is the injection AVERAGED over the step. (Earlier versions used
+    the rate at the end of the step, θ·q_new + (1−θ)·q_old; with θ = 1 a
+    well that stops at year 20 then lost its whole last step, because at
+    the end of that step it is already off.) For a constant rate both are
+    the same.
 
     The matrix on the left never changes, so we factorise it (LU) once and
     every step only does a cheap forward/backward substitution.
@@ -88,10 +96,8 @@ class ThetaMethod:
         self._rhs_matrix = (storage_over_dt - (1 - theta) * flow).tocsr()
 
     def step(self, overpressure, time):
-        q_old = self.model.source(time).ravel()
-        q_new = self.model.source(time + self.dt).ravel()
-
-        rhs = self._rhs_matrix @ overpressure.ravel() + self.theta * q_new + (1 - self.theta) * q_old
+        q_step = self.model.average_source(time, time + self.dt).ravel()
+        rhs = self._rhs_matrix @ overpressure.ravel() + q_step
         return self._lu.solve(rhs).reshape(overpressure.shape)
 
 

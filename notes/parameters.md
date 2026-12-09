@@ -71,18 +71,24 @@ spread of the sensitivity studies.
 | parameter | our value | literature values | source |
 |---|---|---|---|
 | aquifer thickness H | 100 m | 250 m (base case); Mt. Simon Sandstone 300–700 m | [Z08]; [ZB11] |
-| 1D strip width W | 5 km | — (modelling choice) | — |
+| 1D strip width W | 5 km (validation only) | — (modelling choice). The strip's pressure depends on W (1 / 5 / 20 km → 42 / 21 / 17 MPa for 1 Mt/yr, 20 yr), so the strip is used only for validation; safety results use the radial model | — |
 | depth z | 1 500 m | 1 200 m; USGS storage window 914–3 962 m (3 000–13 000 ft), base case 2 438 m (8 000 ft); CO₂ stays dense only below ≈ 800–900 m | [Z08]; [B11] |
 | temperature (not in the equation) | ≈ 50 °C implied by ρ_CO₂ and μ | 45 °C at 1 200 m; 30 °C/km gradient → 93 °C at 2 438 m | [Z08]; [B11] |
-| domain size L | 1D: 50 km; 2D: 50 × 50 km (validation: 100–200 km) | radial extents 10, 20 (base), 30, 100 km; pressure footprint R ≈ √(8 D t) ≈ 190 km after 50 yr for D = 2.8 m²/s | [Z08] Table 2; [ZB11] |
+| domain size L | radial: 300 km; 2D: 50 × 50 km shown + 20 growing padding cells per side (edge ≈ 230 km from the well); validation: up to 300 km | radial extents 10, 20 (base), 30, 100 km; pressure footprint R ≈ √(8 D t) ≈ 190 km after 50 yr for D = 2.8 m²/s | [Z08] Table 2; [ZB11] |
 | boundary | open (p = p0 at the edge) or closed (no flow) | closed compartment vs. open basin is the central distinction of [Z08]; the 10 km closed case exceeds the limit after 8 yr | [Z08] |
 
 Domain-size rule: with our D ≈ 1 m²/s the footprint √(8 D t) is ≈ 16 km after
-1 yr and ≈ 70 km after 20 yr. The 50 km default domain therefore behaves as an
+1 yr and ≈ 70 km after 20 yr. A plain 50 km domain therefore behaves as an
 aquifer in contact with a constant-pressure region 25 km from the well, not as
-an infinite aquifer. Measured effect on the single-well peak pressure at 20 yr:
-17.75 MPa (50 km domain) vs. 17.87 MPa (100 km and 150 km), i.e. 0.12 MPa or
-about 5 % of the pressure rise. `validate.py` uses 100–200 km domains for that reason.
+an infinite aquifer: the single-well pressure rise at 20 yr came out 2.297 MPa
+instead of Theis' 2.421 MPa (about 5 % too low, i.e. optimistic).
+
+Fix: the 2D model keeps the 50 km × 50 km area (equal cells, the part that is
+plotted) and adds 20 padding cells per side, each 1.3 × wider than the previous
+one, which moves the edge ≈ 230 km from the well for ≈ 50 % more cells. Result:
+2.420 MPa at 20 yr (Theis 2.421) and agreement to 0.01 % at 40 yr. Padding
+cells get the background permeability, so faults exist only where the map shows
+them. The radial model simply extends to 300 km (its rings grow on a log scale).
 
 ### 2.4 Initial pressure and safety limit
 
@@ -91,7 +97,7 @@ about 5 % of the pressure rise. `validate.py` uses 100–200 km domains for that
 | brine density ρ_brine | 1 050 kg/m³ → hydrostatic gradient 10.3 kPa/m | 0.465 psi/ft = 10.5 kPa/m; ≈ 10.0 kPa/m (12.0 MPa at 1 200 m) | [B11]; [Z08] |
 | natural pressure p0 | 15.45 MPa at 1 500 m | 12.0 MPa at 1 200 m; 25.5 MPa at 2 438 m; 8–25 MPa over typical depths | [Z08]; [B11]; draft table |
 | fracture-pressure gradient G_frac | 17 kPa/m | 12.9 kPa/m (Mt. Simon, 130 % of hydrostatic) and 18.1 kPa/m (Dundee Limestone, 181 %); 18.8–22.3 kPa/m (16–19 ppg, Eaton method, at 2 438 m), 20.9 kPa/m used | [Z08]; [B11] Fig. 10–11 |
-| safety factor s | 0.9 | injection pressure ≤ 90 % of fracture pressure (US EPA Class VI rule, 40 CFR 146.88(a)); [Z08] instead keep Δp ≤ 50 % of p0 | EPA; [Z08] |
+| safety factor s | 0.9 (our modelling assumption) | the EU CCS Directive sets no fixed percentage: each storage permit states the site's reservoir pressure limits and maximum injection pressures (Art. 9); 90 % is a common margin, prescribed e.g. by the US EPA for Class VI wells (40 CFR 146.88(a)); [Z08] instead keep Δp ≤ 50 % of p0. The limit is compared with the pressure **inside the borehole** (see derivation.md, step 16) | EU 2009/31/EC; EPA; [Z08] |
 | maximum pressure p_max | 0.9 × 17 kPa/m × 1 500 m = 22.95 MPa = 1.49 p0 | sustainable pressures 15.5 and 21.7 MPa at 1 200 m (1.3 and 1.8 × p0) | [Z08] |
 | allowed buildup Δp_max = p_max − p0 | 7.5 MPa (0.49 p0) | 3.5 and 9.7 MPa; chosen value 6.0 MPa (50 % of p0 at 1 200 m); 25.5 MPa at 2 438 m with no safety factor | [Z08]; [B11] |
 
@@ -141,4 +147,6 @@ Citations verified (existence, journal, volume, pages):
 - [U22] Urych, T., Chećko, J., Magdziarczyk, M., Smoliński, A. (2022). *Numerical simulations of carbon dioxide storage in selected geological structures in north-western Poland.* Frontiers in Energy Research 10, 827794. doi:10.3389/fenrg.2022.827794
 - [A22] Ansari, E., Holubnyak, E., Hasiuk, F., Raney, J. (2022). *Comparing CO₂ and variable-TDS waste-fluid injection into deep saline geologic formations.* Frontiers in Energy Research 10, 864013. doi:10.3389/fenrg.2022.864013
 - [W24] Wang, Q., Zhang, D., Li, Y., Li, C., Tang, H. (2024). *Numerical simulation study of CO₂ storage capacity in deep saline aquifers.* Science and Technology for Energy Transition 79, 12. doi:10.2516/stet/2024005
+- European Parliament and Council (2009). *Directive 2009/31/EC on the geological storage of carbon dioxide.* Official Journal of the EU L 140, 114–135. Art. 9: the storage permit contains the reservoir pressure limits and the maximum injection rates and pressures. https://eur-lex.europa.eu/eli/dir/2009/31/oj
+- Peaceman, D.W. (1978). *Interpretation of well-block pressures in numerical reservoir simulation.* SPE Journal 18(3), 183–194. doi:10.2118/6893-PA (equivalent radius r_eq ≈ 0.2 Δx; 0.14·√(Δx²+Δy²) for rectangular cells: Peaceman 1983, SPE Journal 23(3), 531–543)
 - US EPA (2010). *Federal Requirements Under the Underground Injection Control (UIC) Program for Carbon Dioxide (CO₂) Geologic Sequestration (GS) Wells; Final Rule.* Federal Register 75(237), 77230 (10 Dec 2010), codified as 40 CFR 146.88(a): injection pressure must not exceed 90 % of the fracture pressure of the injection zone (Class VI wells). https://www.law.cornell.edu/cfr/text/40/146.88

@@ -76,8 +76,11 @@ class AquiferParameters:
     # [B11]: 18.8–22.3 kPa/m at 2440 m (Eaton method).
     fracture_gradient: float = 17e3
 
-    # Stay below 90 % of the fracture pressure. This is the rule the US EPA
-    # uses for CO2 injection wells (40 CFR 146.88(a)).
+    # Stay below 90 % of the fracture pressure. This is OUR modelling assumption.
+    # The EU CCS Directive (2009/31/EC, Art. 9) sets no fixed percentage: every
+    # storage permit states its own reservoir pressure limits and maximum
+    # injection pressures for that site. 90 % is a common safety margin (the
+    # US EPA, for comparison, prescribes it for CO2 wells: 40 CFR 146.88(a)).
     safety_factor: float = 0.9
 
     # ---- derived quantities ----------------------------------------------

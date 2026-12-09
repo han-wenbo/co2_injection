@@ -222,14 +222,22 @@ side as a weighted average of the old and the new time, with weight $\theta$:
 
 $$
 \mathbf{S}\, \frac{\Delta\mathbf{p}^{n+1} - \Delta\mathbf{p}^{n}}{\Delta t}
-= -\mathbf{L} \left[ \theta\, \Delta\mathbf{p}^{n+1} + (1-\theta)\, \Delta\mathbf{p}^{n} \right] + \theta\, \mathbf{Q}^{n+1} + (1-\theta)\, \mathbf{Q}^{n} .
+= -\mathbf{L} \left[ \theta\, \Delta\mathbf{p}^{n+1} + (1-\theta)\, \Delta\mathbf{p}^{n} \right] + \bar{\mathbf{Q}}^{n+1/2} ,
+\qquad
+\bar{\mathbf{Q}}^{n+1/2} = \frac{1}{\Delta t} \int_{t_n}^{t_{n+1}} \mathbf{Q}(t)\, dt .
 $$
+
+$\bar{\mathbf{Q}}$ is the injection **averaged over the step**, so the injected
+volume is exact even if a well switches on or off in the middle of a step.
+(The first version used $\theta\,\mathbf{Q}^{n+1} + (1-\theta)\,\mathbf{Q}^{n}$; with
+$\theta = 1$ a well that stops at year 20 then lost its whole last step. For a
+constant rate both are identical.)
 
 Moving the unknown $\Delta\mathbf{p}^{n+1}$ to the left:
 
 $$
 \left( \frac{\mathbf{S}}{\Delta t} + \theta\, \mathbf{L} \right) \Delta\mathbf{p}^{n+1}
-= \left( \frac{\mathbf{S}}{\Delta t} - (1-\theta)\, \mathbf{L} \right) \Delta\mathbf{p}^{n} + \theta\, \mathbf{Q}^{n+1} + (1-\theta)\, \mathbf{Q}^{n} .
+= \left( \frac{\mathbf{S}}{\Delta t} - (1-\theta)\, \mathbf{L} \right) \Delta\mathbf{p}^{n} + \bar{\mathbf{Q}}^{n+1/2} .
 $$
 
 | $\theta$ | method | per step | error in time |
@@ -307,7 +315,12 @@ $$
 Q_{\max} = Q\, \frac{\Delta p_{\max}}{\max_{i,\,n} \Delta p_i^{\,n}} .
 $$
 
-(This formula is not in the code yet.)
+Here $\max \Delta p$ must be the rise **inside the borehole** (step 16), not the
+cell value. While the wells inject at a constant rate the pressure only rises, so
+the maximum over time is reached at the end of the injection period, and one run
+up to $T_{\max}$ gives $Q_{\max}$ for every injection duration $T \le T_{\max}$.
+(Code: `injectivity.max_safe_rate`, `injectivity.max_safe_rate_over_time`;
+study: `phase3.py`.)
 
 ## Step 14 – Safety check
 
@@ -318,8 +331,11 @@ p_i^{\,n} = p_0 + \Delta p_i^{\,n} .
 $$
 
 The pressure must stay below 90 % of the fracture pressure (fracture gradient
-$G_{\mathrm{frac}}$, safety factor $s$) in every cell at every time step. The 90 % is
-the US EPA rule for CO₂ injection wells, 40 CFR 146.88(a) (Federal Register 75, 77230, 2010):
+$G_{\mathrm{frac}}$, safety factor $s$) everywhere, at every time step, **including
+inside the boreholes** (step 16). The 90 % is our modelling assumption: the EU CCS
+Directive (2009/31/EC, Art. 9) sets no fixed percentage, but requires every storage
+permit to state the site's reservoir pressure limits and maximum injection pressures.
+90 % is a common safety margin (the US EPA prescribes it for CO₂ wells, 40 CFR 146.88(a)):
 
 $$
 p_{\max} = s\, G_{\mathrm{frac}}\, z = 22.95\ \mathrm{MPa},
@@ -359,6 +375,71 @@ $$
 Each cell now exchanges fluid with four neighbours, and $\mathbf{L}$ has five
 non-zero diagonals instead of three. (Code: `model_2d.py`.)
 
+## Step 16 – Pressure inside the borehole (Peaceman correction)
+
+A cell stores the **average** pressure of a block $\Delta x \times \Delta y$ (250 m × 250 m),
+but the borehole is only $r_w \approx 0.1$ m wide. Near a well the flow is radial and
+almost steady, so Darcy's law in a cylinder of height $H$ gives, between two
+distances $r_1 < r_2$ from the well,
+
+$$
+\Delta p(r_1) - \Delta p(r_2) = \frac{Q\, \mu}{2\pi k H}\, \ln\frac{r_2}{r_1} .
+$$
+
+Peaceman (1978) showed that the value of a square cell equals the true pressure at
+the **equivalent radius** $r_{eq} = 0.14\sqrt{\Delta x^2 + \Delta y^2} \approx 0.2\,\Delta x$. Hence
+
+$$
+\Delta p_{\mathrm{well}} = \Delta p_{\mathrm{cell}} + \frac{Q\, \mu}{2\pi k H}\, \ln\frac{r_{eq}}{r_w} .
+$$
+
+With the defaults ($Q = 0.045$ m³/s, $\Delta x = 249$ m) the term is
+$0.365\ \mathrm{MPa} \times \ln(49\ \mathrm{m} / 0.1\ \mathrm{m}) \approx 2.3$ MPa: the borehole pressure is
+2.3 MPa **higher** than the cell value. Without the correction the "peak pressure"
+also depended on the grid (a finer grid gave a higher cell value, +0.25 MPa per
+halving of $\Delta x$); with it, the borehole pressure is the same on every grid
+(`validate.py`, check 7). The model uses the brine viscosity near the well, where
+CO₂ has in reality displaced the brine and flows more easily, so this is an upper
+bound: the safe side. (Code: `wellbore.py`, `model.well_pressures`, `model.highest_pressure`.)
+
+## Step 17 – The radial model
+
+For a single well in uniform rock the pressure depends only on the distance $r$:
+
+$$
+\phi\, c_t\, \frac{\partial p}{\partial t} = \frac{1}{r}\frac{\partial}{\partial r}\left( r\, \frac{k}{\mu} \frac{\partial p}{\partial r} \right),
+\qquad
+2\pi r H\, \frac{k}{\mu} \frac{\partial p}{\partial r} \Big|_{r = r_w} = -Q .
+$$
+
+The cells are rings with edges spaced evenly on a log scale from $r_w$ to $R$
+(thin near the well, where $p$ changes like $\ln r$; thick far away). Ring $i$ has
+volume $\pi (r_{i+1/2}^2 - r_{i-1/2}^2) H$ and its "centre" is the geometric mean
+$r_i = \sqrt{r_{i-1/2}\, r_{i+1/2}}$. Between two ring centres, the steady-flow formula
+above gives the transmissibility
+
+$$
+T_{i+1/2} = \frac{2\pi H / \mu}{\ln(r_{i+1/2}/r_i)/k_i + \ln(r_{i+1}/r_{i+1/2})/k_{i+1}} ,
+$$
+
+the radial version of the harmonic mean (two resistances in a row). Everything
+else (storage, matrix, time stepping) is as in steps 4–10. The straight 1D strip
+(steps 3–9) stays for validation only: its pressure depends on the assumed strip
+width $W$. (Code: `model_radial.py`; check: `validate.py` 5, error ≤ 4·10⁻⁴ vs. Theis.)
+
+## Step 18 – Growing padding cells (2D)
+
+The plotted 50 km × 50 km area keeps equal cells. Around it, 20 cells per side grow
+by a factor 1.3 each, moving the open edge ≈ 230 km from the well. For unequal cells
+the face transmissibility is again "two half-cell resistances in a row":
+
+$$
+T^{x}_{i+1/2,\,j} = \frac{\Delta y_j\, H / \mu}{\dfrac{\Delta x_i}{2 k_{ij}} + \dfrac{\Delta x_{i+1}}{2 k_{i+1,j}}} ,
+$$
+
+which reduces to step 15 when all cells are equal. (Code: `model_2d.py`;
+check: `validate.py` 6.)
+
 ---
 
 ## Summary: where each step lives in the code
@@ -369,10 +450,14 @@ non-zero diagonals instead of three. (Code: `model_2d.py`.)
 | 3 | grid $\Delta x$, $x_i$ | `finite_volume.cell_centres` |
 | 4 | storage $S_i = \phi c_t V$ | `model.storage` |
 | 5 | $T_{i+1/2}$, harmonic mean | `finite_volume.face_transmissibility`, `harmonic_mean` |
-| 6 | well volume rate $Q = \dot m / \rho_{\mathrm{CO_2}}$ | `Well.volume_rate`, `model.source` |
+| 6 | well volume rate $Q = \dot m / \rho_{\mathrm{CO_2}}$ | `Well.volume_rate`, `model.source`; averaged over a step: `Well.average_volume_rate`, `model.average_source` |
 | 7 | net inflow of each cell | `model.net_inflow` |
 | 8 | open / closed boundaries | `boundary_transmissibility` |
 | 9 | flow matrix $\mathbf{L}$ | `model.flow_matrix`, `finite_volume.assemble_flow_matrix` |
 | 10 | θ-method | `ExplicitEuler`, `BackwardEuler`, `CrankNicolson` |
 | 11 | stability limit | `max_stable_time_step` |
-| 14 | safety check | `AquiferParameters.max_safe_pressure`, `plots.safety_status` |
+| 14 | safety check | `AquiferParameters.max_safe_pressure`, `model.highest_pressure`, `plots.safety_status` |
+| 13 | maximum safe rate by linear scaling | `injectivity.py`, `phase3.py` |
+| 16 | borehole pressure (Peaceman) | `wellbore.py`, `model.well_pressures` |
+| 17 | radial model | `model_radial.AquiferRadial` |
+| 18 | growing padding cells | `Aquifer2D(..., padding_cells=, padding_growth=)` |
