@@ -1,0 +1,769 @@
+\documentclass[10pt,compress,aspectratio=43]{beamer}
+\usetheme{Madrid}
+
+\definecolor{unilublue}{RGB}{0,40,86}
+\usecolortheme[named=unilublue]{structure}
+\useoutertheme{shadow}
+\useinnertheme{rounded}
+\setbeamertemplate{navigation symbols}{}
+\setbeamerfont{structure}{family=\rmfamily,series=\bfseries}
+\usefonttheme[stillsansseriftext]{serif}
+
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage[english]{babel}
+\usepackage{tikz}
+\usetikzlibrary{patterns,arrows.meta,positioning,decorations.pathreplacing,calc,shapes.geometric}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{pifont}
+
+\newcommand{\hl}[1]{\textcolor{red}{#1}}
+\newcommand{\good}{\textcolor{green!55!black}{\ding{52}}}
+\newcommand{\bad}{\textcolor{red!70!black}{\ding{56}}}
+
+% Finding / Implication boxes
+\definecolor{findrule}{HTML}{2C6E9B}
+\definecolor{impldark}{HTML}{1B5E20}
+\newcommand{\finding}[1]{\begin{beamercolorbox}[sep=5pt,rounded=true,shadow=true]{postit}%
+  \footnotesize\textbf{\textcolor{findrule}{Finding.}}\ #1\end{beamercolorbox}}
+\setbeamercolor{postit}{fg=black,bg=blue!8}
+\setbeamercolor{implit}{fg=black,bg=green!10}
+\newcommand{\implic}[1]{\begin{beamercolorbox}[sep=5pt,rounded=true,shadow=true]{implit}%
+  \footnotesize\textbf{\textcolor{impldark}{Implication.}}\ #1\end{beamercolorbox}}
+
+% Colours of the figures: storage = blue, flow = orange, well = green
+\definecolor{storec}{HTML}{1F5FA8}
+\definecolor{flowc}{HTML}{D9730D}
+\definecolor{wellc}{HTML}{2E7D32}
+\definecolor{sandtop}{HTML}{EFE2B8}
+\definecolor{sandfront}{HTML}{DCCB94}
+\definecolor{sandside}{HTML}{C9B67A}
+\colorlet{nbT}{storec!38}
+\colorlet{nbF}{storec!55}
+\colorlet{weT}{flowc!65}
+\colorlet{weF}{flowc!85}
+
+% Placeholders for results that are still being measured
+\newcommand{\pending}{\textcolor{black!45}{\itshape (pending)}}
+\newcommand{\pendingfigure}[1]{%
+\begin{center}
+\begin{tikzpicture}
+  \draw[black!35, dashed, line width=0.8pt, rounded corners=4pt] (0,0) rectangle (9.6,4.8);
+  \node[black!45, align=center, font=\sffamily\small] at (4.8,2.4) {#1};
+\end{tikzpicture}
+\end{center}}
+
+% Corner logo on every slide
+\usebackgroundtemplate{
+\tikz[remember picture,overlay]
+\node[anchor=south east, xshift=-3mm, yshift=4mm]
+  at (current page.south east)
+  {\includegraphics[width=1.2cm]{unilu.png}};}
+
+\title[Underground Storage of CO$_2$]{Underground Storage of CO$_2$}
+\subtitle{Simulating the pressure in a saline aquifer, in 1D and 2D}
+\author[Wenbo Han]{Wenbo Han}
+\date{}
+\institute[Uni.lu]{University of Luxembourg}
+
+\begin{document}
+
+% =====================================================================
+% 1. Motivation
+% =====================================================================
+\begin{frame}{Why Simulate CO$_2$ Storage?}
+\begin{block}{Power plants and factories emit a lot of CO$_2$}
+We need a way to deal with it instead of releasing it into the air.
+\end{block}
+\begin{block}{One option: store it underground}
+Capture the CO$_2$ and pump it into \textbf{deep porous rock}, about 1.5\,km down,
+sealed by a tight \textbf{caprock} on top.
+\end{block}
+\begin{block}{But injecting blindly can break the seal}
+The pores are already full of salty water, so injecting raises the \textbf{pressure}.
+Too much pressure \textbf{fractures} the caprock, and the CO$_2$ \textbf{leaks} back out.
+\end{block}
+\vspace{0.6em}
+\begin{center}
+\textbf{$\Rightarrow$ Before injecting for real, we must \hl{simulate} it.}
+\end{center}
+\end{frame}
+
+% =====================================================================
+% 2. The continuous model
+% =====================================================================
+\begin{frame}{The Continuous Model: One Pressure Equation}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=2mm]}]
+  \def\XX{7.9}
+  % layers
+  \fill[brown!24]  (0,1.75) rectangle (\XX,3.05);          % rock above
+  \fill[black!70]  (0,1.45) rectangle (\XX,1.75);          % caprock
+  \fill[sandtop]   (0,0.45) rectangle (\XX,1.45);          % aquifer
+  \shade[inner color=red!60, outer color=sandtop] (3.95,0.95) ellipse (2.7 and 0.5);
+  \fill[pattern=dots, pattern color=storec!75] (0,0.45) rectangle (\XX,1.45);
+  \fill[black!52]  (0,0.2) rectangle (\XX,0.45);           % rock below
+  \fill[green!40!black] (0,3.05) rectangle (\XX,3.13);     % ground
+  % factory
+  \fill[black!72] (2.55,3.13) rectangle (3.45,3.48);
+  \fill[black!72] (2.65,3.48) rectangle (2.80,3.86);
+  \fill[black!72] (2.95,3.48) rectangle (3.10,3.72);
+  \fill[black!25] (2.72,4.02) circle (0.09) (2.86,4.16) circle (0.12) (3.02,3.88) circle (0.08);
+  % pipe and well
+  \draw[line width=1.6pt, black!85] (3.45,3.3) -- (3.95,3.3) -- (3.95,3.13);
+  \draw[line width=2.2pt, black!85] (3.95,3.13) -- (3.95,0.95);
+  \fill[black!85] (3.95,0.95) circle (1.7pt);
+  \node[wellc!85!black, font=\sffamily\scriptsize\bfseries, anchor=west] at (4.05,2.45) {CO$_2$};
+  \draw[->, wellc!85!black, line width=1pt] (4.25,2.25) -- (4.25,1.9);
+  % the pressure spreads
+  \draw[->, line width=1.3pt, white] (4.2,0.95) -- (6.2,0.95);
+  \draw[->, line width=1.3pt, white] (3.7,0.95) -- (1.7,0.95);
+  % depth
+  \draw[<->, black!75] (7.45,3.05) -- (7.45,1.45) node[midway, fill=brown!24, inner sep=1.5pt] {1.5\,km};
+  % legend on the right
+  \node[anchor=west] at (8.1,2.4)  {rock above};
+  \node[anchor=west] at (8.1,1.6)  {\textbf{caprock}: the seal};
+  \node[anchor=west, align=left] at (8.1,0.95) {\textbf{aquifer}: porous rock,\\full of salty water};
+  \node[anchor=west, red!72!black] at (8.1,0.3) {\textbf{pressure} rises and spreads};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.4em}
+\begingroup\large
+\newcommand{\tall}{\vphantom{\left(\frac{k}{\mu}\right)}}
+\[
+\underbrace{\textcolor{storec}{\tall\phi\,c_t\,\frac{\partial p}{\partial t}}}_{\textcolor{storec}{\text{\sffamily stored in the pores}}}
+\;=\;
+\underbrace{\textcolor{flowc}{\frac{\partial}{\partial x}\!\left(\frac{k}{\mu}\,\frac{\partial p}{\partial x}\right)}}_{\textcolor{flowc}{\text{\sffamily flowing in from the neighbours}}}
+\;+\;
+\underbrace{\textcolor{wellc}{\tall\;q\;}}_{\textcolor{wellc}{\text{\sffamily injected by the well}}}
+\]
+\endgroup
+\vspace{-0.4em}
+\begin{center}
+$p(x,t)$: the \textbf{pressure} at position $x$ and time $t$
+\quad$\Rightarrow$\quad it \textbf{spreads like heat}\\[4pt]
+{\scriptsize\color{black!60}$\phi$ porosity \qquad $c_t$ compressibility \qquad $k$ permeability \qquad $\mu$ viscosity}
+\end{center}
+\end{frame}
+
+
+% =====================================================================
+% 3. From continuous to discrete
+% =====================================================================
+\begin{frame}{From Continuous to Discrete}
+\begin{columns}[b]
+\begin{column}{0.42\textwidth}
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  \def\cw{0.5}
+  \foreach \i in {0,...,8} {
+    \pgfmathsetmacro{\bh}{0.22+1.75*exp(-((\i-4)^2)/4.5)}
+    \draw[storec, line width=0.5pt, fill=storec!28] (\i*\cw,0) rectangle ++(\cw,\bh);
+  }
+  \draw[red!75!black, line width=1.1pt, domain=0:4.5, samples=80, smooth]
+    plot (\x,{0.22+1.75*exp(-((\x/\cw-4.5)^2)/4.5)});
+  \draw[->, black!70] (-0.15,0) -- (4.85,0) node[below, inner sep=3pt] {$x$};
+  \draw[->, black!70] (0,-0.1) -- (0,2.4) node[left, inner sep=2pt] {$p$};
+  \node[red!75!black, anchor=west] at (2.85,2.05) {continuous};
+  \node[storec, anchor=west] at (3.35,1.2) {cells};
+\end{tikzpicture}\\[4pt]
+{\footnotesize\textbf{1.} Cut space into \textbf{cells}:\\ one pressure value per cell\par}
+\end{column}
+\begin{column}{0.54\textwidth}
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=2mm]}]
+  \def\cw{1.9}
+  \foreach \i/\lab/\fc in {0/{i-1}/storec!13, 1/{i}/flowc!28, 2/{i+1}/storec!13} {
+    \draw[black!65, line width=0.6pt, fill=\fc] (\i*\cw,0) rectangle ++(\cw,1.15);
+    \node[font=\sffamily\small] at (\i*\cw+0.5*\cw,0.78) {$p_{\lab}$};
+  }
+  % flow through the two faces
+  \draw[->, flowc, line width=1.6pt] (\cw-0.55,0.3) -- (\cw+0.55,0.3);
+  \draw[->, flowc, line width=1.6pt] (2*\cw+0.55,0.3) -- (2*\cw-0.55,0.3);
+  \node[flowc!90!black] at (\cw-0.1,-0.3) {$T\,(p_{i-1}-p_i)$};
+  \node[flowc!90!black] at (2*\cw+0.1,-0.3) {$T\,(p_{i+1}-p_i)$};
+  % well
+  \draw[->, wellc, line width=1.6pt] (1.5*\cw,2.0) -- (1.5*\cw,1.2);
+  \node[wellc!90!black, anchor=south] at (1.5*\cw,2.0) {well: $Q_i$};
+  % faces
+  \node[black!60, anchor=south] at (\cw,1.17) {face};
+  \node[black!60, anchor=south] at (2*\cw,1.17) {face};
+\end{tikzpicture}\\[4pt]
+{\footnotesize\textbf{2.} \textbf{Balance} every cell:\\ in through its faces $+$ from the well\par}
+\end{column}
+\end{columns}
+\vspace{1.1em}
+\begin{center}
+{\footnotesize\textbf{3.} Step in \textbf{time}: the new value comes from the old ones}
+\[
+p_i^{\,\text{new}} \;=\; p_i \;+\; \frac{\Delta t}{\textcolor{storec}{S}}\,
+\Big[\;\textcolor{flowc}{T\,(p_{i-1}-p_i) \;+\; T\,(p_{i+1}-p_i)} \;+\; \textcolor{wellc}{Q_i}\;\Big]
+\]
+{\scriptsize \textcolor{flowc}{$T$}: how easily fluid crosses a face \quad\
+ \textcolor{storec}{$S$}: how much fluid a cell takes per unit of pressure}
+\end{center}
+\end{frame}
+
+
+% =====================================================================
+% 4. 1D and 2D grids
+% =====================================================================
+\begin{frame}{Cutting the Aquifer into Cells: 1D and 2D}
+\begin{columns}[b]
+\begin{column}{0.5\textwidth}
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, line join=round, >={Latex[length=1.6mm]}]
+  \def\hh{0.45}
+  % side of the disc
+  \fill[sandfront] (-2.5,0) arc[start angle=180, end angle=360, x radius=2.5, y radius=1.05]
+    -- (2.5,-\hh) arc[start angle=360, end angle=180, x radius=2.5, y radius=1.05] -- cycle;
+  % top of the disc: the rings, from the outside in
+  \foreach \r/\c in {2.5/sandtop, 1.7/nbT, 1.1/weT, 0.68/nbT, 0.4/sandtop}
+    \fill[\c] (0,0) ellipse [x radius=\r, y radius=0.42*\r];
+  \foreach \r in {0.12,0.22,0.4,0.68,1.1,1.7}
+    \draw[black!60, line width=0.3pt] (0,0) ellipse [x radius=\r, y radius=0.42*\r];
+  \draw[black!78, line width=0.55pt] (0,0) ellipse [x radius=2.5, y radius=1.05];
+  \draw[black!78, line width=0.55pt] (-2.5,0) -- (-2.5,-\hh)
+    arc[start angle=180, end angle=360, x radius=2.5, y radius=1.05] -- (2.5,0);
+  % well
+  \draw[wellc, line width=1.7pt, -{Latex[length=2.4mm]}] (0,1.2) -- (0,0.02);
+  \node[wellc!90!black, font=\sffamily\scriptsize\bfseries, anchor=south] at (0,1.2) {well};
+  % distance from the well
+  \draw[->, black!75] (0,-1.68) -- (2.5,-1.68) node[midway, below=1pt] {$r$: 0.1\,m $\rightarrow$ 300\,km};
+  \draw[black!75] (0,-1.6) -- (0,-1.76);
+\end{tikzpicture}\\[6pt]
+{\small\textbf{1D: rings around one well}}\\[2pt]
+{\footnotesize 300 rings, thin near the well\\ each ring has \textbf{2} neighbours\par}
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\begin{tikzpicture}[x={(1cm,0cm)}, y={(0.45cm,0.36cm)}, z={(0cm,1cm)},
+                    font=\sffamily\scriptsize, line join=round, >={Latex[length=1.6mm]}]
+  \def\hh{0.45}\def\LL{3.9}
+  \fill[sandfront] (0,0,0) -- (\LL,0,0) -- (\LL,0,\hh) -- (0,0,\hh) -- cycle;
+  \fill[sandside]  (\LL,0,0) -- (\LL,\LL,0) -- (\LL,\LL,\hh) -- (\LL,0,\hh) -- cycle;
+  \fill[black!11]  (0,0,\hh) -- (\LL,0,\hh) -- (\LL,\LL,\hh) -- (0,\LL,\hh) -- cycle;
+  \fill[sandtop]   (1.05,1.05,\hh) -- (2.85,1.05,\hh) -- (2.85,2.85,\hh) -- (1.05,2.85,\hh) -- cycle;
+  \foreach \a/\b/\ct in {1.77/1.77/weT, 1.41/1.77/nbT, 2.13/1.77/nbT, 1.77/1.41/nbT, 1.77/2.13/nbT}
+    \fill[\ct] (\a,\b,\hh) -- (\a+0.36,\b,\hh) -- (\a+0.36,\b+0.36,\hh) -- (\a,\b+0.36,\hh) -- cycle;
+  \foreach \g in {0.6,1.05,1.41,1.77,2.13,2.49,2.85,3.3} {
+    \draw[black!60, line width=0.3pt] (\g,0,0) -- (\g,0,\hh) -- (\g,\LL,\hh);
+    \draw[black!60, line width=0.3pt] (0,\g,\hh) -- (\LL,\g,\hh) -- (\LL,\g,0);
+  }
+  \draw[black!78, line width=0.55pt] (1.05,1.05,\hh) -- (2.85,1.05,\hh) -- (2.85,2.85,\hh) -- (1.05,2.85,\hh) -- cycle;
+  \draw[black!78, line width=0.55pt] (0,0,0) -- (\LL,0,0) -- (\LL,\LL,0) -- (\LL,\LL,\hh) -- (0,\LL,\hh) -- (0,0,\hh) -- cycle;
+  \draw[black!78, line width=0.55pt] (0,0,\hh) -- (\LL,0,\hh) -- (\LL,\LL,\hh) (\LL,0,0) -- (\LL,0,\hh);
+  % well
+  \draw[wellc, line width=1.7pt, -{Latex[length=2.4mm]}] (1.95,1.95,\hh+1.1) -- (1.95,1.95,\hh+0.02);
+  \node[wellc!90!black, font=\sffamily\scriptsize\bfseries, anchor=south] at (1.95,1.95,\hh+1.1) {well};
+\end{tikzpicture}\\[6pt]
+{\small\textbf{2D: a map, seen from above}}\\[2pt]
+{\footnotesize 201 $\times$ 201 small cells, large ones around\\ each cell has \textbf{4} neighbours\par}
+\end{column}
+\end{columns}
+\vspace{0.4em}
+\begin{center}
+{\footnotesize
+\tikz[baseline=-0.6ex]{\fill[weT] (0,-0.11) rectangle (0.26,0.11);}\ a cell \qquad
+\tikz[baseline=-0.6ex]{\fill[nbT] (0,-0.11) rectangle (0.26,0.11);}\ the neighbours it exchanges fluid with}\\[5pt]
+$\Rightarrow$\ \ The \textbf{same rule} in 1D and 2D: only the number of neighbours changes.
+\end{center}
+\end{frame}
+
+
+% =====================================================================
+% 5. The 2D grid: core and padding cells
+% =====================================================================
+\begin{frame}{The 2D Grid: A Fine Core, a Far Edge}
+\begin{columns}[c]
+\begin{column}{0.46\textwidth}
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  \fill[black!11] (0,0) rectangle (4.2,4.2);
+  \fill[sandtop]  (1.4,1.4) rectangle (2.8,2.8);
+  \fill[wellc!80] (2.0,2.0) rectangle (2.2,2.2);
+  \foreach \g in {0.68,1.12,1.4,1.6,1.8,2.0,2.2,2.4,2.6,2.8,3.08,3.52} {
+    \draw[black!45, line width=0.3pt] (\g,0) -- (\g,4.2);
+    \draw[black!45, line width=0.3pt] (0,\g) -- (4.2,\g);
+  }
+  \draw[black!78, line width=0.6pt] (1.4,1.4) rectangle (2.8,2.8);
+  \draw[storec, line width=1.2pt, dashed] (0,0) rectangle (4.2,4.2);
+  % how far the pressure has spread
+  \fill[red!70, opacity=0.14] (2.1,2.1) circle (1.25);
+  \draw[red!75!black, line width=1pt, densely dashed] (2.1,2.1) circle (1.25);
+  \draw[decorate, decoration={brace, amplitude=3pt}, black!75] (1.4,4.32) -- (2.8,4.32)
+    node[midway, above=3pt] {50\,km};
+  \draw[<->, black!75] (2.1,-0.3) -- (4.2,-0.3) node[midway, below=1pt] {$\approx$ 230\,km};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.52\textwidth}
+\small
+\begin{tabular}{@{}c@{\hspace{0.7em}}p{0.82\linewidth}@{}}
+\tikz[baseline=-0.6ex]{\fill[wellc!80] (0,-0.13) rectangle (0.3,0.13);} &
+  \textbf{Well}: in the middle cell \\[9pt]
+\tikz[baseline=-0.6ex]{\draw[black!45, line width=0.3pt, fill=sandtop] (0,-0.13) rectangle (0.3,0.13);} &
+  \textbf{Core}, 50\,km $\times$ 50\,km:\newline 201 $\times$ 201 equal cells of 250\,m \\[9pt]
+\tikz[baseline=-0.6ex]{\draw[black!45, line width=0.3pt, fill=black!11] (0,-0.13) rectangle (0.3,0.13);} &
+  \textbf{Padding}: 20 cells per side,\newline each 1.3$\times$ wider than the last \\[9pt]
+\tikz[baseline=-0.6ex]{\draw[storec, line width=1.2pt, dashed] (0,0) -- (0.42,0);} &
+  \textbf{Open edge}, $\approx$ 230\,km from the well:\newline the pressure stays at $p_0$ \\[9pt]
+\tikz[baseline=-0.6ex]{\draw[red!75!black, line width=1pt, densely dashed] (0,0) -- (0.42,0);} &
+  \textbf{Pressure} after 20 years:\newline it has spread $\approx$ 70\,km \\
+\end{tabular}
+\end{column}
+\end{columns}
+\vspace{0.8em}
+\begin{center}
+$\Rightarrow$\ \ The edge is far beyond the reach of the pressure.\\[4pt]
+{\footnotesize Check: 2.42\,MPa rise at the well after 20 years $=$ exact solution}
+\end{center}
+\end{frame}
+
+
+% =====================================================================
+% 6. Safety check: pressure in the borehole
+% =====================================================================
+\begin{frame}{The Safety Check: Pressure in the Borehole}
+\begin{center}
+\begin{tikzpicture}[yscale=0.85, font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  % what the grid stores: one average value per cell
+  \draw[storec, line width=0.5pt, fill=storec!22] (0,0)   rectangle (2.5,0.53);
+  \draw[storec, line width=0.5pt, fill=storec!22] (6.5,0) rectangle (9,0.53);
+  \draw[storec, line width=0.5pt, fill=storec!22] (2.5,0) rectangle (6.5,1.21);
+  % safety limit
+  \draw[red!75!black, line width=0.9pt, dashed] (0,3.75) -- (9,3.75);
+  \node[red!75!black, anchor=south east, inner sep=2pt] at (9,3.75) {\textbf{safety limit}: 22.95\,MPa};
+  % borehole
+  \draw[wellc, line width=1.6pt] (4.5,0) -- (4.5,2.34);
+  % true pressure: climbs like ln(1/r) towards the borehole
+  \draw[red!75!black, line width=1.1pt, domain=0:4.44, samples=200] plot (\x,{1.113-0.436*ln(4.5-\x)});
+  \draw[red!75!black, line width=1.1pt, domain=4.56:9, samples=200] plot (\x,{1.113-0.436*ln(\x-4.5)});
+  \fill[red!75!black] (4.5,2.34) circle (1.7pt);
+  % axes
+  \draw[->, black!70] (-0.15,0) -- (9.35,0);
+  \draw[->, black!70] (0,-0.1) -- (0,4.2) node[left, inner sep=2pt] {$p$};
+  \node[anchor=east, inner sep=2pt] at (-0.15,0) {$p_0$};
+  % labels
+  \node[red!75!black, anchor=west] at (4.68,2.4) {\textbf{in the borehole}: 20.13\,MPa};
+  \node[storec, anchor=west] at (6.6,1.25) {\textbf{cell value}: 17.87\,MPa};
+  \node[red!75!black] at (1.25,1.02) {true pressure};
+  \draw[<->, black!75] (3.45,1.27) -- (3.45,2.3);
+  \draw[black!55, line width=0.3pt, densely dotted] (3.45,2.34) -- (4.4,2.34);
+  \node[anchor=east, inner sep=2pt] at (3.4,1.79) {\textbf{+2.3\,MPa}};
+  \node[wellc!85!black, anchor=west, align=left, inner sep=2pt] at (4.6,0.42) {borehole\\0.2\,m wide};
+  \draw[decorate, decoration={brace, mirror, amplitude=3pt}, black!75] (2.5,-0.1) -- (6.5,-0.1)
+    node[midway, below=3pt] {one grid cell: 250\,m wide};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.9em}
+\[
+\textcolor{red!75!black}{p_{\text{well}}} \;=\; \textcolor{storec}{p_{\text{cell}}} \;+\;
+\frac{Q\,\mu}{2\pi\,k\,H}\;\ln\frac{0.2\,\Delta x}{r_{\text{well}}}
+\]
+\vspace{-0.6em}
+\begin{center}
+{\footnotesize The grid stores one \textbf{average} per cell, but the rock feels the pressure \textbf{in the borehole}.}\\[6pt]
+$\Rightarrow$\ \ Largest safe rate for one well, over 20 years: \hl{\textbf{1.60\,Mt per year}}
+\end{center}
+\end{frame}
+
+
+% =====================================================================
+% 7. Parallel (1/2): why
+% =====================================================================
+\begin{frame}{Parallel (1/2): The Cells Are Independent}
+\begin{center}
+\begin{tikzpicture}[x={(1cm,0cm)}, y={(0.45cm,0.36cm)}, z={(0cm,1cm)},
+                    font=\sffamily\scriptsize, line join=round, >={Latex[length=1.9mm]}]
+  \def\cw{0.62}\def\zo{2.15}
+  % ---- new values (lower sheet) ----
+  \fill[white] (0,0,0) -- (8*\cw,0,0) -- (8*\cw,4*\cw,0) -- (0,4*\cw,0) -- cycle;
+  \foreach \i/\j/\c in {2/1/flowc!60, 5/2/wellc!55}
+    \fill[\c] (\i*\cw,\j*\cw,0) -- ++(\cw,0,0) -- ++(0,\cw,0) -- ++(-\cw,0,0) -- cycle;
+  \foreach \i in {0,...,8} \draw[black!55, line width=0.3pt] (\i*\cw,0,0) -- (\i*\cw,4*\cw,0);
+  \foreach \j in {0,...,4} \draw[black!55, line width=0.3pt] (0,\j*\cw,0) -- (8*\cw,\j*\cw,0);
+  \draw[black!78, line width=0.55pt] (0,0,0) -- (8*\cw,0,0) -- (8*\cw,4*\cw,0) -- (0,4*\cw,0) -- cycle;
+  % ---- old values (upper sheet) ----
+  \fill[storec!20] (0,0,\zo) -- (8*\cw,0,\zo) -- (8*\cw,4*\cw,\zo) -- (0,4*\cw,\zo) -- cycle;
+  \foreach \i/\j/\c in {2/1/flowc!60, 1/1/flowc!28, 3/1/flowc!28, 2/0/flowc!28, 2/2/flowc!28,
+                        5/2/wellc!55, 4/2/wellc!25, 6/2/wellc!25, 5/1/wellc!25, 5/3/wellc!25}
+    \fill[\c] (\i*\cw,\j*\cw,\zo) -- ++(\cw,0,0) -- ++(0,\cw,0) -- ++(-\cw,0,0) -- cycle;
+  \foreach \i in {0,...,8} \draw[black!55, line width=0.3pt] (\i*\cw,0,\zo) -- (\i*\cw,4*\cw,\zo);
+  \foreach \j in {0,...,4} \draw[black!55, line width=0.3pt] (0,\j*\cw,\zo) -- (8*\cw,\j*\cw,\zo);
+  \draw[black!78, line width=0.55pt] (0,0,\zo) -- (8*\cw,0,\zo) -- (8*\cw,4*\cw,\zo) -- (0,4*\cw,\zo) -- cycle;
+  % ---- core 0: reads five old values, writes one new value ----
+  \foreach \i/\j in {2/1, 1/1, 3/1, 2/0, 2/2} {
+    \draw[flowc, line width=0.9pt] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) -- (2.5*\cw,1.5*\cw,0.62);
+    \fill[flowc!75!black] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) circle (1.1pt);
+  }
+  \draw[->, flowc, line width=1.5pt] (2.5*\cw,1.5*\cw,0.62) -- (2.5*\cw,1.5*\cw,0.05);
+  % ---- core 1 ----
+  \foreach \i/\j in {5/2, 4/2, 6/2, 5/1, 5/3} {
+    \draw[wellc, line width=0.9pt] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) -- (5.5*\cw,2.5*\cw,0.62);
+    \fill[wellc!75!black] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) circle (1.1pt);
+  }
+  \draw[->, wellc, line width=1.5pt] (5.5*\cw,2.5*\cw,0.62) -- (5.5*\cw,2.5*\cw,0.05);
+  % ---- labels (y = 0, so x and z are the position on the page) ----
+  \node[anchor=east, align=right] at (-0.3,0,\zo+0.45) {\textbf{old} values (step $n$)\\ \itshape only read};
+  \node[anchor=east, align=right] at (-0.3,0,0.45)     {\textbf{new} values (step $n{+}1$)\\ \itshape each written once};
+  \node[draw=flowc, line width=0.8pt, rounded corners=2pt, fill=flowc!12, inner sep=3pt] (c0) at (0.75,0,1.5) {core 0};
+  \node[draw=wellc, line width=0.8pt, rounded corners=2pt, fill=wellc!12, inner sep=3pt] (c1) at (5.45,0,1.62) {core 1};
+  \draw[->, flowc, line width=0.9pt] (c0) -- (1.86,0,1.02);
+  \draw[->, wellc, line width=0.9pt] (c1) -- (4.24,0,1.22);
+  \node[black!65] at (3.05,0,-0.32) {both cores work at the same time};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.3em}
+\[
+p_{i,j}^{\,\text{new}} \;=\; p_{i,j} \;+\; \frac{\Delta t}{\textcolor{storec}{S}}\,
+\Big[\;\textcolor{flowc}{\sum_{\text{\sffamily 4 neighbours}}\! T\,(p_{\text{nb}}-p_{i,j})} \;+\; \textcolor{wellc}{Q_{i,j}}\;\Big]
+\]
+\vspace{-0.6em}
+\begin{itemize}\setlength\itemsep{3pt}
+  \item[\good] A new value needs only \textbf{old} values: its own and its four neighbours'.
+  \item[\good] So several cores update different cells at once, with \textbf{the same result}.
+  \item[\bad] The time steps stay \textbf{sequential}: step $n{+}1$ needs step $n$.
+\end{itemize}
+\end{frame}
+
+
+% =====================================================================
+% 8. Parallel (2/2): how
+% =====================================================================
+\begin{frame}[fragile]{Parallel (2/2): The Cores Share the Rows}
+\begin{columns}[c]
+\begin{column}{0.44\textwidth}
+\centering
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.6mm]}]
+  \def\cw{0.5}
+  \foreach \b/\bc in {0/storec, 1/flowc, 2/wellc, 3/purple} {
+    \fill[\bc!26] (0,2*\b*\cw) rectangle (8*\cw,2*\b*\cw+2*\cw);
+    \node[anchor=east, \bc!85!black, font=\sffamily\scriptsize\bfseries] at (-0.1,2*\b*\cw+\cw) {core \b};
+  }
+  % one cell and the four cells it reads
+  \fill[flowc!85] (4*\cw,3*\cw) rectangle ++(\cw,\cw);
+  \draw[step=\cw, black!45, line width=0.3pt] (0,0) grid (8*\cw,8*\cw);
+  \foreach \b in {1,2,3} \draw[white, line width=1.4pt] (0,2*\b*\cw) -- (8*\cw,2*\b*\cw);
+  \draw[black!75, line width=0.6pt] (0,0) rectangle (8*\cw,8*\cw);
+  \draw[->, black, line width=0.8pt] (3.5*\cw,3.5*\cw) -- (4.1*\cw,3.5*\cw);
+  \draw[->, black, line width=0.8pt] (5.5*\cw,3.5*\cw) -- (4.9*\cw,3.5*\cw);
+  \draw[->, black, line width=0.8pt] (4.5*\cw,2.5*\cw) -- (4.5*\cw,3.1*\cw);
+  \draw[->, black, line width=0.8pt] (4.5*\cw,4.5*\cw) -- (4.5*\cw,3.9*\cw);
+\end{tikzpicture}\\[5pt]
+{\footnotesize A cell may \textbf{read} a row of another core,\\ but it only \textbf{writes} its own value.\par}
+\end{column}
+\begin{column}{0.54\textwidth}
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\scriptsize, frame=single, morekeywords={prange}, columns=fullflexible, keepspaces=true,
+  keywordstyle=\color{unilublue}\bfseries, commentstyle=\color{green!45!black}\itshape, showstringspaces=false]
+# the cores share the rows
+for j in prange(ny):
+  for i in range(nx):
+    # reads only old values
+    inflow = ...
+    new[j,i] = old[j,i] + dt * (
+        inflow + Q[j,i]) / S[j,i]
+\end{lstlisting}
+\vspace{0.3em}
+\begin{itemize}\small\setlength\itemsep{5pt}
+  \item \textbf{Numba} compiles the loop to machine code.
+  \item \texttt{prange}: the rows are split between the cores.
+  \item Compiled twice from the same function:\\ 1 core and $n$ cores $\Rightarrow$ a fair comparison.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+
+% =====================================================================
+% 9. Experimental setup
+% =====================================================================
+\begin{frame}{Experimental Setup}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize]
+  % one node of the cluster: two processors with 14 cores each
+  \draw[rounded corners=4pt, draw=unilublue, line width=0.8pt, fill=blue!4] (0,0) rectangle (9.0,3.0);
+  \node[font=\sffamily\small\bfseries, unilublue] at (4.5,2.68) {One HPC node (iris cluster)};
+  \foreach \s in {0,1} {
+    \draw[rounded corners=2pt, black!55, fill=white] (0.45+\s*4.2,0.95) rectangle ++(3.9,1.42);
+    \foreach \r in {0,1} \foreach \i in {0,...,6}
+      \fill[storec] (0.63+\s*4.2+\i*0.51,1.09+\r*0.61) rectangle ++(0.42,0.52);
+    \node[black!65] at (2.4+\s*4.2,0.72) {processor \s: 14 cores};
+  }
+  \node at (4.5,0.3) {2 $\times$ Intel Xeon Gold 6132 $=$ \textbf{28 cores}};
+\end{tikzpicture}
+\end{center}
+\vspace{0.2em}
+\begin{center}\footnotesize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}l@{\hspace{1.2em}}l@{}}
+\toprule
+\textbf{Problem} & 2D aquifer, 50\,km $\times$ 50\,km, one well, 1\,Mt of CO$_2$ per year \\
+\textbf{Grids}   & core of $201^2$ to $3201^2$ cells \ (58 thousand to 10.6 million cells in all) \\
+\textbf{Solvers} & NumPy \ \textbar\ compiled loop on 1 core \ \textbar\ parallel loop on 1 to 28 cores \\
+\textbf{Timing}  & one time step, fastest of 5 runs \\
+\textbf{Check}   & every solver must give the same pressures \\
+\textbf{1D}      & ring model, 300 to 300\,000 rings, implicit solver on 1 core \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+% =====================================================================
+% 10-12. Results of the benchmark (figures are added when the runs are done)
+% =====================================================================
+\begin{frame}{Results (1/3): More Cores, Faster Steps}
+\begin{center}
+{\footnotesize Speed-up of one 2D time step, compared with the same loop on one core. One line per grid size.}\\[6pt]
+\begin{tikzpicture}[font=\sffamily\scriptsize, x=0.236cm, y=0.145cm, line cap=round, line join=round]
+  % grid and axes
+  \foreach \v in {0,5,10,15,20,25} {
+    \draw[black!12, line width=0.4pt] (0,\v) -- (28,\v);
+    \node[black!65, anchor=east, inner sep=2pt] at (-0.4,\v) {\v};
+  }
+  \draw[black!45, line width=0.4pt] (0,0) -- (28,0);
+  \foreach \c in {1,2,4,8,14,16,28}
+    \draw[black!45, line width=0.4pt] (\c,0) -- (\c,-0.6) node[below, black!65, inner sep=2pt] {\c};
+  \node[black!65] at (14,-4.9) {number of cores};
+  \node[black!65, rotate=90] at (-3.6,14) {speed-up};
+  % ideal
+  \draw[black!50, dashed, line width=0.6pt] (1,1) -- (28,28);
+  \node[black!60, rotate=31.5, anchor=south, inner sep=2pt] at (21.5,21.5) {ideal};
+  % the other four grids, as context
+  \foreach \pts in {
+    {(1,1.00) (2,1.93) (4,4.55) (8,6.59) (14,7.29) (16,6.95) (28,5.91)},
+    {(1,1.00) (2,1.96) (4,3.79) (8,7.49) (14,12.96) (16,13.97) (28,14.13)},
+    {(1,1.00) (2,1.89) (4,2.55) (8,4.96) (14,5.79) (16,4.63) (28,4.93)},
+    {(1,1.00) (2,1.95) (4,2.50) (8,4.63) (14,7.10) (16,7.04) (28,7.21)}}
+    \draw[black!42, line width=1pt] plot[mark=*, mark size=1.5pt, mark options={draw=white, line width=0.5pt}] coordinates {\pts};
+  % the grid that scales best
+  \draw[storec, line width=1.5pt] plot[mark=*, mark size=1.9pt, mark options={draw=white, line width=0.6pt}]
+    coordinates {(1,1.00) (2,1.90) (4,4.16) (8,8.39) (14,14.52) (16,15.82) (28,20.62)};
+  % labels at the line ends
+  \node[anchor=west, inner sep=1pt, font=\sffamily\scriptsize\bfseries] at (29.2,20.62) {728 thousand cells: 20.6\,$\times$};
+  \node[anchor=west, inner sep=1pt] at (29.2,14.13) {200 thousand cells: 14.1\,$\times$};
+  \draw[black!40, line width=0.4pt] (28.5,7.21) -- (30.3,9.3);
+  \node[anchor=west, inner sep=1pt] at (30.5,9.3) {10.6 million cells: 7.2\,$\times$};
+  \draw[black!40, line width=0.4pt] (28.5,5.91) -- (30.3,6.6);
+  \node[anchor=west, inner sep=1pt] at (30.5,6.6) {58 thousand cells: 5.9\,$\times$};
+  \draw[black!40, line width=0.4pt] (28.5,4.93) -- (30.3,3.9);
+  \node[anchor=west, inner sep=1pt] at (30.5,3.9) {2.7 million cells: 4.9\,$\times$};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.4em}
+\finding{Best case: a step is \textbf{20.6 times} faster on 28 cores.
+But three of the five grids stay below 8 times.}
+\vspace{2.2em}
+\end{frame}
+
+
+\begin{frame}{Results (2/3): Where the Speed-Up Stops}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize, y=0.14cm]
+  % grid and axis
+  \foreach \v in {0,5,10,15,20} {
+    \draw[black!12, line width=0.4pt] (0,\v) -- (10.6,\v);
+    \node[black!65, anchor=east, inner sep=2pt] at (-0.05,\v) {\v};
+  }
+  \node[black!65, rotate=90] at (-0.75,10) {speed-up};
+  % bars: 14 cores (light) and 28 cores (dark)
+  \foreach \x/\a/\b in {1.1/7.3/5.9, 3.2/13.0/14.1, 5.3/14.5/20.6, 7.4/5.8/4.9, 9.5/7.1/7.2} {
+    \fill[storec!38] (\x-0.47,0) [rounded corners=1.2pt] -- (\x-0.47,\a) -- (\x-0.03,\a) [sharp corners] -- (\x-0.03,0) -- cycle;
+    \fill[storec]    (\x+0.03,0) [rounded corners=1.2pt] -- (\x+0.03,\b) -- (\x+0.47,\b) [sharp corners] -- (\x+0.47,0) -- cycle;
+    \node[black!60, anchor=south, inner sep=1.5pt] at (\x-0.25,\a) {\a};
+    \node[anchor=south, inner sep=1.5pt, font=\sffamily\scriptsize\bfseries] at (\x+0.25,\b) {\b};
+  }
+  \draw[black!45, line width=0.4pt] (0,0) -- (10.6,0);
+  % what is under each pair of bars
+  \foreach \x/\n/\m in {1.1/{58 thousand}/{3\,MB}, 3.2/{200 thousand}/{11\,MB}, 5.3/{728 thousand}/{41\,MB}, 7.4/{2.7 million}/{154\,MB}, 9.5/{10.6 million}/{596\,MB}} {
+    \node[anchor=north, inner sep=2pt] at (\x,-0.4) {\n};
+    \node[anchor=north, inner sep=2pt, black!60] at (\x,-2.7) {\m};
+  }
+  \node[black!60, anchor=east, inner sep=2pt] at (-0.05,-1.6) {cells};
+  \node[black!60, anchor=east, inner sep=2pt] at (-0.05,-3.9) {data};
+  % the caches of the node
+  \draw[red!70!black, dashed, line width=0.8pt] (6.35,-5.2) -- (6.35,14.5);
+  \node[anchor=north, inner sep=2pt] at (6.35,-5.4) {the caches of the node hold 66\,MB};
+  % the three regimes
+  \draw[black!55, line width=0.5pt, decorate, decoration={brace, amplitude=3pt}] (0.5,17.4) -- (3.8,17.4);
+  \node[anchor=south, align=center, inner sep=2pt] at (2.15,18.6) {too little work:\\a step takes 20--30\,\textmu s};
+  \draw[black!55, line width=0.5pt, decorate, decoration={brace, amplitude=3pt}] (6.8,10.4) -- (10.1,10.4);
+  \node[anchor=south, align=center, inner sep=2pt] at (8.45,11.6) {the data do not fit in the caches:\\the cores wait for the memory};
+  % legend
+  \fill[storec!38] (7.0,22.4) rectangle +(0.26,1.5); \node[anchor=west, inner sep=2pt] at (7.32,23.15) {14 cores};
+  \fill[storec]    (8.9,22.4) rectangle +(0.26,1.5); \node[anchor=west, inner sep=2pt] at (9.22,23.15) {28 cores};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.4em}
+\finding{Going from 14 to 28 cores pays off for \textbf{one} grid only.
+Small grids have too little work per step; large grids are held back by the memory.}
+\vspace{1.0em}
+\end{frame}
+
+
+\begin{frame}{Results (3/3): A Better Method or More Cores?}
+\begin{center}
+{\footnotesize Run time of the whole 2D simulation: 58 thousand cells, 30 years}\\[8pt]
+\begin{tikzpicture}[font=\sffamily\scriptsize, x=0.165cm, y=0.43cm]
+  % explicit
+  \node[black!60, anchor=west, inner sep=0pt, font=\sffamily\scriptsize\itshape] at (-18.5,0) {explicit: 67\,109 small steps};
+  \foreach \r/\lab/\v in {1/{NumPy, 1 core}/41.86, 2/{compiled loop, 1 core}/8.66, 3/{2 cores}/4.68, 4/{4 cores}/2.01, 5/{8 cores}/1.35, 6/{16 cores}/1.25, 7/{28 cores}/1.64} {
+    \fill[storec] (0,-\r-0.36) [rounded corners=1.2pt] -- (\v,-\r-0.36) -- (\v,-\r+0.36) [sharp corners] -- (0,-\r+0.36) -- cycle;
+    \node[anchor=east, inner sep=3pt] at (0,-\r) {\lab};
+    \node[anchor=west, inner sep=3pt] at (\v,-\r) {\v\,s};
+  }
+  % implicit
+  \node[black!60, anchor=west, inner sep=0pt, font=\sffamily\scriptsize\itshape] at (-18.5,-8.4) {implicit: 600 large steps};
+  \fill[flowc] (0,-9.4-0.36) [rounded corners=1.2pt] -- (6.38,-9.4-0.36) -- (6.38,-9.4+0.36) [sharp corners] -- (0,-9.4+0.36) -- cycle;
+  \node[anchor=east, inner sep=3pt] at (0,-9.4) {1 core};
+  \node[anchor=west, inner sep=3pt] at (6.38,-9.4) {6.38\,s};
+  % baseline
+  \draw[black!45, line width=0.4pt] (0,-0.5) -- (0,-9.95);
+\end{tikzpicture}
+\end{center}
+\vspace{-0.2em}
+\finding{Compiled and on 16 cores: 1.25\,s instead of 42\,s, \textbf{33 times} faster.
+In 2D the explicit solver even beats the implicit one, from two cores on.}
+\vspace{1.0em}
+\end{frame}
+
+
+% =====================================================================
+% 13. Why the 1D model is not parallel
+% =====================================================================
+\begin{frame}{Why the 1D Model Is Not Parallel}
+\begin{center}
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  % 300 rings on a log axis (every 10th edge is drawn): 1.4 cm per factor of 10
+  \fill[sandtop] (0,0) rectangle (9.07,0.7);
+  \foreach \i in {1,...,29} \draw[black!55, line width=0.3pt] (\i*0.3023,0) -- (\i*0.3023,0.7);
+  \draw[black!78, line width=0.55pt] (0,0) rectangle (9.07,0.7);
+  \fill[wellc] (-0.14,0) rectangle (0,0.7);
+  \node[wellc!85!black, font=\sffamily\scriptsize\bfseries, anchor=east] at (-0.2,0.35) {well};
+  \foreach \d/\lab in {0/{0.1\,m}, 1/{1\,m}, 2/{10\,m}, 3/{100\,m}, 4/{1\,km}, 5/{10\,km}, 6/{100\,km}}
+    \draw[black!70] (\d*1.4,0) -- (\d*1.4,-0.1) node[below, inner sep=2pt] {\lab};
+  \node[black!65] at (4.5,-0.72) {distance from the well (each tick: 10 $\times$ farther)};
+  \draw[<-, red!75!black, line width=0.8pt] (0.12,0.76) -- (0.75,1.3) node[right, inner sep=2pt] {thinnest ring: \textbf{5\,mm}};
+  \draw[<-, black!70, line width=0.8pt] (8.92,0.76) -- (8.3,1.3) node[left, inner sep=2pt] {thickest ring: 15\,km};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.3em}
+\begin{center}
+{\footnotesize An explicit step must be shorter than the time the pressure needs to cross the \textbf{thinnest} ring.}\\[8pt]
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}l@{\hspace{2em}}c@{\hspace{2em}}c@{}}
+\toprule
+ & \textbf{explicit} & \textbf{implicit} \\
+\midrule
+time step            & $\approx 10^{-5}$\,s            & 18 days \\
+steps for 20 years   & \hl{$\approx 5 \times 10^{13}$} & 400 \\
+run time on one core & $\approx$ 4.5 years (estimate)   & 0.008\,s \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\vspace{0.2em}
+\begin{itemize}\setlength\itemsep{3pt}
+  \item[\bad] More cores make a step faster, but they cannot make the steps \textbf{fewer}.
+  \item[\good] So the 1D model uses the \textbf{implicit} solver, on one core.
+\end{itemize}
+\end{frame}
+
+
+% =====================================================================
+% 14. Validation
+% =====================================================================
+\begin{frame}{Can We Trust the Results?}
+\begin{center}
+{\footnotesize Pressure in the borehole after 20 years of injection (one well, 1\,Mt of CO$_2$ per year)}\\[8pt]
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  % 1 cm = 0.01 MPa, x = 0 at 20.10 MPa
+  \foreach \r/\lab in {3/{1D rings, implicit}, 2/{2D grid, implicit}, 1/{2D grid, explicit, 1 core}, 0/{2D grid, explicit, parallel}} {
+    \fill[black!5] (0,\r*0.78) rectangle (6,\r*0.78+0.56);
+    \node[anchor=east] at (-0.15,\r*0.78+0.28) {\lab};
+    \node[anchor=west] at (6.2,\r*0.78+0.28) {\textbf{20.134}\,MPa\ \ \good};
+  }
+  \draw[red!75!black, line width=1pt, dashed] (3.5,-0.12) -- (3.5,3.15);
+  \node[red!75!black, anchor=south] at (3.5,3.15) {\textbf{exact solution}: 20.135\,MPa};
+  \foreach \r in {0,1,2,3} \fill[storec] (3.4,\r*0.78+0.28) circle (2.8pt);
+  \draw[->, black!70] (0,-0.12) -- (6.35,-0.12);
+  \foreach \t/\lab in {0/20.10, 2/20.12, 4/20.14, 6/20.16}
+    \draw[black!70] (\t,-0.12) -- (\t,-0.2) node[below, inner sep=2pt] {\lab};
+  \node[black!65] at (3,-0.78) {pressure in the borehole [MPa]};
+\end{tikzpicture}
+\end{center}
+\vspace{0.2em}
+\finding{Every solver agrees with the others and with the exact solution to 0.001\,MPa:
+running in parallel does not change the result. Finer cells do not change it either.}
+\vspace{1.2em}
+\end{frame}
+
+
+% =====================================================================
+% 15. The answer: maximum safe injection rate
+% =====================================================================
+\begin{frame}{The Answer: How Much Can We Inject?}
+\begin{center}
+{\footnotesize Largest constant rate per well that keeps the \textbf{borehole pressure} below the limit for 20 years}\\[6pt]
+\begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
+  \def\u{1.28}  % cm per Mt of CO2 per year
+  % for scale
+  \draw[black!50, densely dotted, line width=0.8pt] (0,1*\u) -- (10.3,1*\u);
+  \node[black!60, anchor=north west, align=left, inner sep=3pt] at (8.6,1*\u) {for scale: Sleipner\\(Norway) $\approx$ 1};
+  % bars
+  \foreach \x/\v/\lab in {1.2/1.60/{1.60}, 3.4/1.39/{1.39}, 5.6/0.70/{0.70}, 7.8/1.07/{1.07 each}} {
+    \fill[wellc!80] (\x-0.6,0) [rounded corners=1.5pt] -- (\x-0.6,\v*\u) -- (\x+0.6,\v*\u) [sharp corners] -- (\x+0.6,0) -- cycle;
+    \node[font=\sffamily\small\bfseries, anchor=south, inner sep=2pt] at (\x,\v*\u) {\lab};
+  }
+  % axis
+  \draw[black!70] (0,0) -- (10.3,0);
+  \draw[->, black!70] (0,0) -- (0,2.1*\u);
+  \node[black!70, anchor=south west, inner sep=2pt] at (0.08,2.0*\u) {Mt of CO$_2$ per year};
+  \foreach \v in {0,0.5,1,1.5,2} \draw[black!70] (0,\v*\u) -- (-0.08,\v*\u) node[left, inner sep=2pt] {\v};
+  % the scenarios, seen from above
+  \foreach \x in {1.2,3.4,5.6,7.8}
+    \draw[black!55, line width=0.4pt, fill=sandtop] (\x-0.6,-1.2) rectangle (\x+0.6,-0.3);
+  \fill[wellc!85!black] (1.2,-0.75) circle (2.2pt);
+  \fill[wellc!85!black] (3.3,-0.75) circle (2.2pt);
+  \draw[black, line width=1.5pt] (3.68,-1.08) -- (3.68,-0.42);
+  \fill[wellc!85!black] (5.6,-0.75) circle (2.2pt);
+  \draw[black, line width=1.5pt] (5.12,-0.53) -- (6.08,-0.53) (5.12,-0.97) -- (6.08,-0.97);
+  \foreach \a/\b in {-0.2/-0.2, 0.2/-0.2, -0.2/0.2, 0.2/0.2} \fill[wellc!85!black] (7.8+\a,-0.75+\b) circle (2.2pt);
+  \node[align=center, anchor=north] at (1.2,-1.25) {one well};
+  \node[align=center, anchor=north] at (3.4,-1.25) {a sealing fault\\2\,km away};
+  \node[align=center, anchor=north] at (5.6,-1.25) {a channel\\4\,km wide};
+  \node[align=center, anchor=north] at (7.8,-1.25) {four wells\\4\,km apart};
+\end{tikzpicture}
+\end{center}
+\vspace{-0.6em}
+\finding{The geology decides. Between two faults the safe rate is less than half,
+and four wells disturb each other: 1.07 each instead of 1.60.}
+\vspace{1.6em}
+\end{frame}
+
+
+% =====================================================================
+% 16. Conclusions
+% =====================================================================
+\begin{frame}{Conclusions}
+\begin{block}{The model}
+One pressure equation, cut into cells: \textbf{rings} in 1D, a \textbf{map with a far edge} in 2D.
+The safety check reads the pressure \textbf{in the borehole}.
+\end{block}
+\begin{block}{Parallel}
+An explicit step needs only old values, so the cores share the rows of the 2D grid.
+On 28 cores a time step runs up to \textbf{20 times} faster.
+\end{block}
+\begin{block}{The answer}
+One well can safely inject \textbf{1.60\,Mt of CO$_2$ per year} for 20 years;
+in a channel between two faults only 0.70.
+\end{block}
+\vspace{0.3em}
+\begin{center}
+{\footnotesize Limits: one fluid only (salty water), rock that does not change in time, no gravity.}
+\end{center}
+\vspace{1.2em}
+\end{frame}
+
+\end{document}
