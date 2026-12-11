@@ -12,6 +12,7 @@ B. How much CO2 fits in, depending on how long we inject:
 C. How far apart should four wells be? (2D)                 -> phase3_spacing.png
 D. Uncertain rock: the same well in many random
    permeability fields (Monte Carlo)                        -> phase3_monte_carlo.png
+   (a first look; the full uncertainty study is uncertainty_study.py)
 
 Every number comes from ONE simulation per case at 1 Mt/yr per well, scaled
 with the linearity of the model (see co2sim/injectivity.py). Check A also
@@ -37,8 +38,8 @@ from co2sim.injectivity import (
 )
 from co2sim.model_2d import Aquifer2D
 from co2sim.model_radial import AquiferRadial
-from co2sim.parameters import MILLIDARCY, MPA, AquiferParameters
-from co2sim.permeability import random_heterogeneous_2d
+from co2sim.parameters import MPA, AquiferParameters
+from co2sim.uncertainty import run_monte_carlo
 from co2sim.wells import Well
 
 PARAMS = AquiferParameters()
@@ -75,16 +76,6 @@ def square_of_four_wells_builder(spacing):
             wells.append(Well(x=centre + dx, y=centre + dy, rate_mt_per_year=rate))
         return aquifer_2d(wells)
     return make_model
-
-
-def random_rock_builder(seed):
-    """One well in the centre of a random (heterogeneous) permeability field."""
-    rock = random_heterogeneous_2d((run_2d.N_CELLS, run_2d.N_CELLS), mean=PARAMS.permeability, seed=seed)
-
-    def make_model(rate):
-        centre = run_2d.SIZE / 2
-        return aquifer_2d([Well(x=centre, y=centre, rate_mt_per_year=rate)], rock)
-    return make_model, rock
 
 
 def radial_builder(radius, boundary):
@@ -239,22 +230,18 @@ def study_spacing():
 def study_monte_carlo():
     print(f"\nD) one well in {N_RANDOM_FIELDS} random permeability fields ({INJECTION_YEARS} years, open aquifer)")
     start = time.perf_counter()
-    safe_rates, k_at_well = [], []
-    for seed in range(1, N_RANDOM_FIELDS + 1):
-        make_model, rock = random_rock_builder(seed)
-        rate, _ = max_safe_rate(make_model, INJECTION_YEARS)
-        centre = run_2d.N_CELLS // 2
-        safe_rates.append(rate)
-        k_at_well.append(rock[centre, centre] / MILLIDARCY)
+    # same random fields (seeds 1, 2, ...) and the same cache as uncertainty_study.py
+    safe_rates, k_at_well = run_monte_carlo(PARAMS, N_RANDOM_FIELDS, 0.5, 8, run_2d.SIZE, run_2d.N_CELLS,
+                                            run_2d.PADDING_CELLS, INJECTION_YEARS,
+                                            cache_file=RESULTS / "monte_carlo" / "spread0.50_corr8.csv")
     seconds = time.perf_counter() - start
 
-    safe_rates = np.array(safe_rates)
     # the rate that is safe in 90 % of the fields = the 10th percentile of the safe rates
     p10, p50, p90 = np.percentile(safe_rates, [10, 50, 90])
     print(f"   safe rate: lowest {safe_rates.min():.2f}, median {p50:.2f}, highest {safe_rates.max():.2f} Mt/yr")
     print(f"   safe in 90 % of the fields: {p10:.2f} Mt/yr   (in 10 % of them even {p90:.2f} Mt/yr would be safe)")
-    print(f"   {N_RANDOM_FIELDS} simulations took {seconds:.0f} s on one core "
-          f"({seconds / N_RANDOM_FIELDS:.1f} s each, all independent: the workload for the parallel version)")
+    print(f"   took {seconds:.0f} s (results are cached in results/monte_carlo/; "
+          f"about 1 s per new field on one core, all independent)")
 
     fig, (ax_hist, ax_k) = plt.subplots(1, 2, figsize=(12, 4.5))
     ax_hist.hist(safe_rates, bins=15, color="tab:blue", alpha=0.8)

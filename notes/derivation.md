@@ -440,6 +440,31 @@ $$
 which reduces to step 15 when all cells are equal. (Code: `model_2d.py`;
 check: `validate.py` 6.)
 
+## Step 19 – Uncertain rock: Monte Carlo and the bootstrap
+
+The permeability field $k(x, y)$ is never known everywhere. We model it as a
+random field: $\log_{10} k = \log_{10} \bar k + \sigma\, Z(x, y)$, where $Z$ is smooth
+Gaussian noise with standard deviation 1 whose patches have a size (correlation
+length) $\ell$ (`permeability.random_heterogeneous_2d`). $\sigma$ is the variability in
+decades: $\sigma = 0.5$ means $k$ is typically $10^{0.5} \approx 3$ times above or below $\bar k$.
+
+For each random field $m = 1, \dots, N$ the maximum safe rate $Q_m$ follows from one
+simulation (step 13). The $Q_m$ are $N$ independent samples of the safe rate.
+"Safe in 90 % of the fields" is their 10th percentile $Q_{(10)}$: 90 % of the fields
+allow at least this rate.
+
+With finite $N$ the percentile itself is uncertain. The **bootstrap** estimates by
+how much: draw $N$ values from $\{Q_1, \dots, Q_N\}$ at random *with replacement*,
+compute the percentile, repeat 2000 times; the 5th and 95th percentiles of these
+2000 values give a 90 % confidence interval. Extreme percentiles (5 %) need more
+fields than moderate ones (10 %), because fewer samples fall in the tail.
+
+Because the rise near a well is dominated by the Peaceman term
+$\propto 1/k_{\mathrm{well}}$ (step 16), the safe rate depends mostly on the rock at the well.
+A power-law fit $Q \approx a\, k_{\mathrm{well}}^{\,b}$ shows how much uncertainty is left once
+$k_{\mathrm{well}}$ has been measured (a well test).
+(Code: `uncertainty.py`; study: `uncertainty_study.py`.)
+
 ---
 
 ## Summary: where each step lives in the code
@@ -461,3 +486,4 @@ check: `validate.py` 6.)
 | 16 | borehole pressure (Peaceman) | `wellbore.py`, `model.well_pressures` |
 | 17 | radial model | `model_radial.AquiferRadial` |
 | 18 | growing padding cells | `Aquifer2D(..., padding_cells=, padding_growth=)` |
+| 19 | Monte Carlo, bootstrap, well-test fit | `uncertainty.py`, `uncertainty_study.py` |
