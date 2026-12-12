@@ -45,6 +45,41 @@
 \colorlet{weT}{flowc!65}
 \colorlet{weF}{flowc!85}
 
+% One time step on a 3 x 3 grid: the cells and the matrix of the step.
+% #1: fill of the four neighbours of cell 4
+% #2: the matrix entries that are not zero, as row/column pairs
+\newcommand{\stepmatrix}[2]{%
+\begin{tikzpicture}[font=\sffamily\tiny, >={Latex[length=1.4mm]}]
+  \def\gw{0.26}\def\mw{0.15}
+  % the cells: cell k is in column mod(k,3) and row div(k,3)
+  \begin{scope}[yshift=0.285cm]
+    \foreach \ci/\cj in {1/0, 0/1, 2/1, 1/2} \fill[#1] (\ci*\gw,\cj*\gw) rectangle ++(\gw,\gw);
+    \fill[flowc!60] (\gw,\gw) rectangle ++(\gw,\gw);
+    \foreach \g in {0,...,3} {
+      \draw[black!55, line width=0.3pt] (\g*\gw,0) -- (\g*\gw,3*\gw);
+      \draw[black!55, line width=0.3pt] (0,\g*\gw) -- (3*\gw,\g*\gw);
+    }
+    \foreach \k in {0,...,8} {
+      \pgfmathtruncatemacro{\ci}{mod(\k,3)}
+      \pgfmathtruncatemacro{\cj}{div(\k,3)}
+      \node[inner sep=0pt] at (\ci*\gw+0.5*\gw, \cj*\gw+0.5*\gw) {\k};
+    }
+    \node[anchor=north, inner sep=2pt] at (1.5*\gw,0) {cells};
+  \end{scope}
+  \draw[->, black!60] (0.9,0.675) -- (1.25,0.675);
+  % the matrix: one row per cell, row r drawn at height 8 - r
+  \begin{scope}[xshift=1.35cm]
+    \fill[flowc!16] (0,4*\mw) rectangle (9*\mw,5*\mw);
+    \draw[black!60, line width=0.4pt] (0,0) rectangle (9*\mw,9*\mw);
+    \foreach \r/\c in {#2} {
+      \ifnum\r=4 \def\dotc{flowc!85!black}\else\def\dotc{black!65}\fi
+      \fill[\dotc] (\c*\mw+0.5*\mw, 8.5*\mw-\r*\mw) circle (0.95pt);
+    }
+    \node[anchor=west, inner sep=1.5pt] at (9*\mw,4.5*\mw) {cell 4};
+    \node[anchor=north, inner sep=2pt] at (4.5*\mw,0) {one row per cell};
+  \end{scope}
+\end{tikzpicture}}
+
 % Placeholders for results that are still being measured
 \newcommand{\pending}{\textcolor{black!45}{\itshape (pending)}}
 \newcommand{\pendingfigure}[1]{%
@@ -243,7 +278,8 @@ p_i^{\,\text{new}} \;=\; p_i \;+\; \frac{\Delta t}{\textcolor{storec}{S}}\,
   \draw[black!75] (0,-1.6) -- (0,-1.76);
 \end{tikzpicture}\\[6pt]
 {\small\textbf{1D: rings around one well}}\\[2pt]
-{\footnotesize 300 rings, thin near the well\\ each ring has \textbf{2} neighbours\par}
+{\footnotesize the pressure depends only on the \textbf{distance $r$}\\[3pt]
+ 300 rings, thin near the well\\ each ring has \textbf{2} neighbours\par}
 \end{column}
 \begin{column}{0.5\textwidth}
 \centering
@@ -268,7 +304,8 @@ p_i^{\,\text{new}} \;=\; p_i \;+\; \frac{\Delta t}{\textcolor{storec}{S}}\,
   \node[wellc!90!black, font=\sffamily\scriptsize\bfseries, anchor=south] at (1.95,1.95,\hh+1.1) {well};
 \end{tikzpicture}\\[6pt]
 {\small\textbf{2D: a map, seen from above}}\\[2pt]
-{\footnotesize 201 $\times$ 201 small cells, large ones around\\ each cell has \textbf{4} neighbours\par}
+{\footnotesize the pressure depends on \textbf{$x$ and $y$}\\[3pt]
+ 201 $\times$ 201 small cells, large ones around\\ each cell has \textbf{4} neighbours\par}
 \end{column}
 \end{columns}
 \vspace{0.4em}
@@ -379,48 +416,89 @@ $\Rightarrow$\ \ Largest safe rate for one well, over 20 years: \hl{\textbf{1.60
 
 
 % =====================================================================
+% 6b. Solving the 2D model: explicit or implicit
+% =====================================================================
+\begin{frame}{Solving the 2D Model: Explicit or Implicit}
+\vspace{-1.2em}
+\[
+S\,\frac{p^{\,\text{new}}_{i,j}-p^{\,\text{old}}_{i,j}}{\Delta t}
+\;=\;
+\underbrace{\sum_{\text{\sffamily 4 neighbours}} T\,\big(p_{\text{nb}}-p_{i,j}\big)}_{%
+  \makebox[0pt]{\sffamily\footnotesize flow from the neighbours: with the \textbf{old} or the \textbf{new} pressures?}}
+\;+\; Q_{i,j}
+\]
+\vspace{-0.2em}
+\begin{columns}[t]
+\begin{column}{0.485\textwidth}
+{\setbeamerfont{block title}{size=\small}\setbeamercolor{block title}{bg=storec,fg=white}\setbeamercolor{block body}{bg=storec!7}
+\begin{block}{Explicit: the old pressures}
+\centering
+\stepmatrix{storec!30}{0/0,1/1,2/2,3/3,4/4,5/5,6/6,7/7,8/8}
+\begin{itemize}\footnotesize\setlength\itemsep{2pt}
+  \item 1 unknown per row: each cell \textbf{on its own}
+  \item[\good] Cheap step: one formula per cell
+  \item[\bad] $\Delta t \le S/\!\sum T$: only 0.16 days\\
+              $\Rightarrow$ \textbf{67\,109} steps for 30 years
+\end{itemize}
+\end{block}}
+\end{column}
+\begin{column}{0.485\textwidth}
+{\setbeamerfont{block title}{size=\small}\setbeamercolor{block title}{bg=flowc,fg=white}\setbeamercolor{block body}{bg=flowc!7}
+\begin{block}{Implicit: the new pressures}
+\centering
+\stepmatrix{flowc!30}{0/0,0/1,0/3,1/0,1/1,1/2,1/4,2/1,2/2,2/5,3/0,3/3,3/4,3/6,4/1,4/3,4/4,4/5,4/7,5/2,5/4,5/5,5/8,6/3,6/6,6/7,7/4,7/6,7/7,7/8,8/5,8/7,8/8}
+\begin{itemize}\footnotesize\setlength\itemsep{2pt}
+  \item $\le 5$ unknowns per row: all cells \textbf{together}
+  \item[\good] Any $\Delta t$: we take 18 days\\
+              $\Rightarrow$ \textbf{600} steps for 30 years
+  \item[\bad] Costly step: solve 58\,081 equations\\
+              (SciPy, sparse LU, set up once)
+\end{itemize}
+\end{block}}
+\end{column}
+\end{columns}
+\vspace{-0.2em}
+\begin{center}
+{\scriptsize
+\tikz[baseline=-0.6ex]{\fill[flowc!60] (0,-0.11) rectangle (0.26,0.11);}\ new value: not known yet \qquad
+\tikz[baseline=-0.6ex]{\fill[storec!30] (0,-0.11) rectangle (0.26,0.11);}\ old value: known \qquad
+\tikz[baseline=-0.6ex]{\fill[black!65] (0.13,0) circle (0.95pt);}\ a number that is not 0}\\[3pt]
+$\Rightarrow$\ \ Explicit: every cell \textbf{on its own}, so it can run \textbf{in parallel}.
+\end{center}
+\end{frame}
+
+
+% =====================================================================
 % 7. Parallel (1/2): why
 % =====================================================================
-\begin{frame}{Parallel (1/2): The Cells Are Independent}
+\begin{frame}{Parallel (1/2): Each Cell Reads Only Old Values}
 \begin{center}
 \begin{tikzpicture}[x={(1cm,0cm)}, y={(0.45cm,0.36cm)}, z={(0cm,1cm)},
                     font=\sffamily\scriptsize, line join=round, >={Latex[length=1.9mm]}]
   \def\cw{0.62}\def\zo{2.15}
   % ---- new values (lower sheet) ----
   \fill[white] (0,0,0) -- (8*\cw,0,0) -- (8*\cw,4*\cw,0) -- (0,4*\cw,0) -- cycle;
-  \foreach \i/\j/\c in {2/1/flowc!60, 5/2/wellc!55}
+  \foreach \i/\j/\c in {2/1/flowc!60}
     \fill[\c] (\i*\cw,\j*\cw,0) -- ++(\cw,0,0) -- ++(0,\cw,0) -- ++(-\cw,0,0) -- cycle;
   \foreach \i in {0,...,8} \draw[black!55, line width=0.3pt] (\i*\cw,0,0) -- (\i*\cw,4*\cw,0);
   \foreach \j in {0,...,4} \draw[black!55, line width=0.3pt] (0,\j*\cw,0) -- (8*\cw,\j*\cw,0);
   \draw[black!78, line width=0.55pt] (0,0,0) -- (8*\cw,0,0) -- (8*\cw,4*\cw,0) -- (0,4*\cw,0) -- cycle;
   % ---- old values (upper sheet) ----
   \fill[storec!20] (0,0,\zo) -- (8*\cw,0,\zo) -- (8*\cw,4*\cw,\zo) -- (0,4*\cw,\zo) -- cycle;
-  \foreach \i/\j/\c in {2/1/flowc!60, 1/1/flowc!28, 3/1/flowc!28, 2/0/flowc!28, 2/2/flowc!28,
-                        5/2/wellc!55, 4/2/wellc!25, 6/2/wellc!25, 5/1/wellc!25, 5/3/wellc!25}
+  \foreach \i/\j/\c in {2/1/flowc!60, 1/1/flowc!28, 3/1/flowc!28, 2/0/flowc!28, 2/2/flowc!28}
     \fill[\c] (\i*\cw,\j*\cw,\zo) -- ++(\cw,0,0) -- ++(0,\cw,0) -- ++(-\cw,0,0) -- cycle;
   \foreach \i in {0,...,8} \draw[black!55, line width=0.3pt] (\i*\cw,0,\zo) -- (\i*\cw,4*\cw,\zo);
   \foreach \j in {0,...,4} \draw[black!55, line width=0.3pt] (0,\j*\cw,\zo) -- (8*\cw,\j*\cw,\zo);
   \draw[black!78, line width=0.55pt] (0,0,\zo) -- (8*\cw,0,\zo) -- (8*\cw,4*\cw,\zo) -- (0,4*\cw,\zo) -- cycle;
-  % ---- core 0: reads five old values, writes one new value ----
+  % ---- one cell: reads five old values, writes one new value ----
   \foreach \i/\j in {2/1, 1/1, 3/1, 2/0, 2/2} {
     \draw[flowc, line width=0.9pt] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) -- (2.5*\cw,1.5*\cw,0.62);
     \fill[flowc!75!black] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) circle (1.1pt);
   }
   \draw[->, flowc, line width=1.5pt] (2.5*\cw,1.5*\cw,0.62) -- (2.5*\cw,1.5*\cw,0.05);
-  % ---- core 1 ----
-  \foreach \i/\j in {5/2, 4/2, 6/2, 5/1, 5/3} {
-    \draw[wellc, line width=0.9pt] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) -- (5.5*\cw,2.5*\cw,0.62);
-    \fill[wellc!75!black] (\i*\cw+0.5*\cw,\j*\cw+0.5*\cw,\zo) circle (1.1pt);
-  }
-  \draw[->, wellc, line width=1.5pt] (5.5*\cw,2.5*\cw,0.62) -- (5.5*\cw,2.5*\cw,0.05);
   % ---- labels (y = 0, so x and z are the position on the page) ----
   \node[anchor=east, align=right] at (-0.3,0,\zo+0.45) {\textbf{old} values (step $n$)\\ \itshape only read};
   \node[anchor=east, align=right] at (-0.3,0,0.45)     {\textbf{new} values (step $n{+}1$)\\ \itshape each written once};
-  \node[draw=flowc, line width=0.8pt, rounded corners=2pt, fill=flowc!12, inner sep=3pt] (c0) at (0.75,0,1.5) {core 0};
-  \node[draw=wellc, line width=0.8pt, rounded corners=2pt, fill=wellc!12, inner sep=3pt] (c1) at (5.45,0,1.62) {core 1};
-  \draw[->, flowc, line width=0.9pt] (c0) -- (1.86,0,1.02);
-  \draw[->, wellc, line width=0.9pt] (c1) -- (4.24,0,1.22);
-  \node[black!65] at (3.05,0,-0.32) {both cores work at the same time};
 \end{tikzpicture}
 \end{center}
 \vspace{-0.3em}
@@ -490,17 +568,24 @@ for j in prange(ny):
 \begin{frame}{Why the 1D Model Is Not Parallel}
 \begin{center}
 \begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
-  % 300 rings on a log axis (every 10th edge is drawn): 1.4 cm per factor of 10
-  \fill[sandtop] (0,0) rectangle (9.07,0.7);
-  \foreach \i in {1,...,29} \draw[black!55, line width=0.3pt] (\i*0.3023,0) -- (\i*0.3023,0.7);
-  \draw[black!78, line width=0.55pt] (0,0) rectangle (9.07,0.7);
+  % the rings seen from above, with one radius marked
+  \fill[sandtop] (-2.3,0.35) circle (0.8);
+  \foreach \r in {0.13,0.2,0.29,0.4,0.53,0.66} \draw[black!55, line width=0.3pt] (-2.3,0.35) circle (\r);
+  \draw[black!78, line width=0.55pt] (-2.3,0.35) circle (0.8);
+  \draw[->, red!75!black, line width=1.1pt] (-2.3,0.35) -- (-0.22,0.35);
+  \fill[wellc] (-2.3,0.35) circle (0.07);
+  \node[red!75!black, anchor=north, inner sep=2pt] at (-0.86,0.3) {one radius};
+  \node[black!65] at (-2.3,-0.72) {seen from above};
+  % the same rings along that radius, on a log axis (every 10th edge is drawn): 1.2 cm per factor of 10
+  \fill[sandtop] (0,0) rectangle (7.77,0.7);
+  \foreach \i in {1,...,29} \draw[black!55, line width=0.3pt] (\i*0.259,0) -- (\i*0.259,0.7);
+  \draw[black!78, line width=0.55pt] (0,0) rectangle (7.77,0.7);
   \fill[wellc] (-0.14,0) rectangle (0,0.7);
-  \node[wellc!85!black, font=\sffamily\scriptsize\bfseries, anchor=east] at (-0.2,0.35) {well};
   \foreach \d/\lab in {0/{0.1\,m}, 1/{1\,m}, 2/{10\,m}, 3/{100\,m}, 4/{1\,km}, 5/{10\,km}, 6/{100\,km}}
-    \draw[black!70] (\d*1.4,0) -- (\d*1.4,-0.1) node[below, inner sep=2pt] {\lab};
-  \node[black!65] at (4.5,-0.72) {distance from the well (each tick: 10 $\times$ farther)};
-  \draw[<-, red!75!black, line width=0.8pt] (0.12,0.76) -- (0.75,1.3) node[right, inner sep=2pt] {thinnest ring: \textbf{5\,mm}};
-  \draw[<-, black!70, line width=0.8pt] (8.92,0.76) -- (8.3,1.3) node[left, inner sep=2pt] {thickest ring: 15\,km};
+    \draw[black!70] (\d*1.2,0) -- (\d*1.2,-0.1) node[below, inner sep=2pt] {\lab};
+  \node[black!65] at (3.9,-0.72) {distance from the well (each tick: 10 $\times$ farther; each box: 10 rings)};
+  \draw[<-, red!75!black, line width=0.8pt] (0.1,0.76) -- (0.6,1.3) node[right, inner sep=2pt] {thinnest ring: \textbf{5\,mm}};
+  \draw[<-, black!70, line width=0.8pt] (7.65,0.76) -- (7.1,1.3) node[left, inner sep=2pt] {thickest ring: 15\,km};
 \end{tikzpicture}
 \end{center}
 \vspace{-0.3em}
@@ -713,14 +798,14 @@ running in parallel does not change the result. Finer cells do not change it eit
 % =====================================================================
 \begin{frame}{The Answer: How Much Can We Inject?}
 \begin{center}
-{\footnotesize Largest constant rate per well that keeps the \textbf{borehole pressure} below the limit for 20 years}\\[6pt]
+{\footnotesize Largest constant rate that keeps the \textbf{borehole pressure} below the limit for 20 years}\\[6pt]
 \begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
   \def\u{1.28}  % cm per Mt of CO2 per year
   % for scale
   \draw[black!50, densely dotted, line width=0.8pt] (0,1*\u) -- (10.3,1*\u);
-  \node[black!60, anchor=north west, align=left, inner sep=3pt] at (8.6,1*\u) {for scale: Sleipner\\(Norway) $\approx$ 1};
+  \node[black!60, anchor=north west, align=left, inner sep=3pt] at (8.0,1*\u) {for scale: Sleipner\\(Norway) $\approx$ 1};
   % bars
-  \foreach \x/\v/\lab in {1.2/1.60/{1.60}, 3.4/1.39/{1.39}, 5.6/0.70/{0.70}, 7.8/1.07/{1.07 each}} {
+  \foreach \x/\v/\lab in {1.5/1.60/{1.60}, 4.2/1.39/{1.39}, 6.9/0.70/{0.70}} {
     \fill[wellc!80] (\x-0.6,0) [rounded corners=1.5pt] -- (\x-0.6,\v*\u) -- (\x+0.6,\v*\u) [sharp corners] -- (\x+0.6,0) -- cycle;
     \node[font=\sffamily\small\bfseries, anchor=south, inner sep=2pt] at (\x,\v*\u) {\lab};
   }
@@ -730,23 +815,21 @@ running in parallel does not change the result. Finer cells do not change it eit
   \node[black!70, anchor=south west, inner sep=2pt] at (0.08,2.0*\u) {Mt of CO$_2$ per year};
   \foreach \v in {0,0.5,1,1.5,2} \draw[black!70] (0,\v*\u) -- (-0.08,\v*\u) node[left, inner sep=2pt] {\v};
   % the scenarios, seen from above
-  \foreach \x in {1.2,3.4,5.6,7.8}
+  \foreach \x in {1.5,4.2,6.9}
     \draw[black!55, line width=0.4pt, fill=sandtop] (\x-0.6,-1.2) rectangle (\x+0.6,-0.3);
-  \fill[wellc!85!black] (1.2,-0.75) circle (2.2pt);
-  \fill[wellc!85!black] (3.3,-0.75) circle (2.2pt);
-  \draw[black, line width=1.5pt] (3.68,-1.08) -- (3.68,-0.42);
-  \fill[wellc!85!black] (5.6,-0.75) circle (2.2pt);
-  \draw[black, line width=1.5pt] (5.12,-0.53) -- (6.08,-0.53) (5.12,-0.97) -- (6.08,-0.97);
-  \foreach \a/\b in {-0.2/-0.2, 0.2/-0.2, -0.2/0.2, 0.2/0.2} \fill[wellc!85!black] (7.8+\a,-0.75+\b) circle (2.2pt);
-  \node[align=center, anchor=north] at (1.2,-1.25) {one well};
-  \node[align=center, anchor=north] at (3.4,-1.25) {a sealing fault\\2\,km away};
-  \node[align=center, anchor=north] at (5.6,-1.25) {a channel\\4\,km wide};
-  \node[align=center, anchor=north] at (7.8,-1.25) {four wells\\4\,km apart};
+  \fill[wellc!85!black] (1.5,-0.75) circle (2.2pt);
+  \fill[wellc!85!black] (4.1,-0.75) circle (2.2pt);
+  \draw[black, line width=1.5pt] (4.48,-1.08) -- (4.48,-0.42);
+  \fill[wellc!85!black] (6.9,-0.75) circle (2.2pt);
+  \draw[black, line width=1.5pt] (6.42,-0.53) -- (7.38,-0.53) (6.42,-0.97) -- (7.38,-0.97);
+  \node[align=center, anchor=north] at (1.5,-1.25) {one well};
+  \node[align=center, anchor=north] at (4.2,-1.25) {a sealing fault\\2\,km away};
+  \node[align=center, anchor=north] at (6.9,-1.25) {a channel\\4\,km wide};
 \end{tikzpicture}
 \end{center}
 \vspace{-0.6em}
-\finding{The geology decides. Between two faults the safe rate is less than half,
-and four wells disturb each other: 1.07 each instead of 1.60.}
+\finding{The geology decides. A sealing fault 2\,km away lowers the safe rate to 1.39;
+between two faults it is less than half: 0.70 instead of 1.60.}
 \vspace{3.2em}
 \end{frame}
 
