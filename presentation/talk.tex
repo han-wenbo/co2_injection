@@ -249,6 +249,254 @@ p_i^{\,\text{new}} \;=\; p_i \;+\; \frac{\Delta t}{\textcolor{storec}{S}}\,
 \end{center}
 \end{frame}
 
+% =====================================================================
+% Slide 5: Discretisation Steps & Key Formulas
+% =====================================================================
+\begin{frame}{Discretisation: Steps and Key Formulas}
+
+\scriptsize
+\setlength{\abovedisplayskip}{2pt}
+\setlength{\belowdisplayskip}{2pt}
+\setlength{\abovedisplayshortskip}{1pt}
+\setlength{\belowdisplayshortskip}{1pt}
+\setlength{\jot}{1pt}
+\setlength{\parskip}{1pt}
+
+\begin{columns}[T,onlytextwidth]
+
+% ------------------------- LEFT COLUMN -------------------------------
+\begin{column}{0.49\textwidth}
+\raggedright
+
+\textbf{1. Overpressure, Grid \& Storage}
+
+\begin{itemize}
+\setlength{\itemsep}{1pt}
+\setlength{\parsep}{0pt}
+\item Pressure increase:
+$\Delta p=p-p_0$, \quad $\Delta p_i(0)=0$.
+
+\item Grid and cell storage:
+\[
+\Delta x=\frac{L}{N},\qquad
+V_i=A\Delta x,\qquad
+S_i=\phi c_tV_i.
+\]
+\end{itemize}
+
+\vspace{2pt}
+\textbf{2. Spatial Approximation (Finite Volumes)}
+
+\textit{Harmonic permeability and transmissibility:}
+\[
+k_{i+1/2}=\frac{2k_i k_{i+1}}{k_i+k_{i+1}},
+\qquad
+T_{i+1/2}=\frac{k_{i+1/2}A}{\mu\Delta x}.
+\]
+
+\textit{Flow between neighbouring cells:}
+\[
+F_{i+1/2}
+=T_{i+1/2}(\Delta p_{i+1}-\Delta p_i).
+\]
+
+\textit{Cell balance and injection source:}
+\[
+\begin{aligned}
+S_i\frac{d\Delta p_i}{dt}
+={}&T_{i+1/2}(\Delta p_{i+1}-\Delta p_i)\\
+&-T_{i-1/2}(\Delta p_i-\Delta p_{i-1})+Q_i.
+\end{aligned}
+\]
+
+\[
+Q(t)=\frac{\dot m}{\rho_{\mathrm{CO_2}}}.
+\]
+
+\textit{Boundary conditions:}
+Closed: $T_b=0$; open: $\Delta p=0$.
+\[
+T_b=\frac{kA}{\mu(\Delta x/2)}
+=2\frac{kA}{\mu\Delta x}
+=2T.
+\]
+
+\end{column}
+
+% ------------------------- RIGHT COLUMN ------------------------------
+\begin{column}{0.49\textwidth}
+\raggedright
+
+\textbf{3. Matrix Form \& Time Approximation}
+
+The cell equations form a system of ODEs:
+
+\[
+\mathbf S\frac{d\Delta\mathbf p}{dt}
+=-\mathbf L\Delta\mathbf p+\mathbf Q(t).
+\]
+
+\[
+t_{n+1}=t_n+\Delta t
+\]
+
+\[
+\frac{d\Delta\mathbf p}{dt}
+\approx
+\frac{\Delta\mathbf p^{n+1}-\Delta\mathbf p^n}{\Delta t}.
+\]
+
+\vspace{4pt}
+\textbf{4. Extension to 2D (Four Neighbours)}
+
+Cell storage:
+
+\[
+S_{ij}=\phi c_t\Delta x\Delta yH.
+\]
+
+Transmissibilities in each direction:
+
+\[
+T^x=\frac{k_f\Delta yH}{\mu\Delta x},
+\qquad
+T^y=\frac{k_f\Delta xH}{\mu\Delta y}.
+\]
+
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\scriptsize, frame=single, columns=fullflexible, keepspaces=true,
+  keywordstyle=\color{unilublue}\bfseries, commentstyle=\color{green!45!black}\itshape, showstringspaces=false]
+# select the numerical solver
+solver = make_solver("implicit", model, dt)
+
+# run the simulation and compute overpressure
+for t, pressure in simulate(
+    model, solver, end_time, snapshot_interval
+):
+    overpressure = pressure - model.params.initial_pressure
+\end{lstlisting}
+    
+\vspace{4pt}
+
+\end{column}
+\end{columns}
+
+\end{frame}
+
+
+% =====================================================================
+% Slide 6: Time-Stepping Solvers Comparison
+% =====================================================================
+\begin{frame}{Time-Stepping Solvers ($\theta$-Method)}
+
+\scriptsize
+\setlength{\abovedisplayskip}{2pt}
+\setlength{\belowdisplayskip}{2pt}
+\setlength{\jot}{1pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.2}
+
+\textbf{General time-stepping equation}
+
+Starting from
+$\mathbf S\frac{d\Delta\mathbf p}{dt}
+=-\mathbf L\Delta\mathbf p+\mathbf Q(t)$:
+
+\[
+\resizebox{0.8\textwidth}{!}{$
+\displaystyle
+\left(\frac{\mathbf S}{\Delta t}+\theta\mathbf L\right)
+\Delta\mathbf p^{n+1}
+=
+\left(\frac{\mathbf S}{\Delta t}-(1-\theta)\mathbf L\right)
+\Delta\mathbf p^n
++\theta\mathbf Q^{n+1}
++(1-\theta)\mathbf Q^n
+$}
+\]
+
+
+\begin{center}
+\begin{tabular}{|p{0.19\textwidth}|p{0.47\textwidth}|p{0.23\textwidth}|}
+\hline
+\textbf{Solver} &
+\textbf{Numerical formula} &
+\textbf{Stability and order} \\
+\hline
+
+\textbf{Explicit Euler}
+\newline $\theta=0$
+&
+\[
+\begin{aligned}
+\frac{\mathbf S}{\Delta t}\Delta\mathbf p^{n+1}
+={}&
+\left(\frac{\mathbf S}{\Delta t}-\mathbf L\right)
+\Delta\mathbf p^n+\mathbf Q^n
+\end{aligned}
+\]
+
+
+
+&
+Conditionally stable.
+
+\[
+\Delta t\leq
+\frac{S_i}{\displaystyle\sum_{f\in\partial i}T_f}
+\]
+
+First order:
+$\mathcal O(\Delta t)$.
+\\
+\hline
+
+\textbf{Backward Euler}
+\newline $\theta=1$
+&
+\[
+\left(\frac{\mathbf S}{\Delta t}+\mathbf L\right)
+\Delta\mathbf p^{n+1}
+=
+\frac{\mathbf S}{\Delta t}\Delta\mathbf p^n
++\mathbf Q^{n+1}
+\]
+&
+Unconditionally stable.
+
+First order:
+$\mathcal O(\Delta t)$.
+\\
+\hline
+
+\textbf{Crank--Nicolson}
+\newline $\theta=\frac12$
+&
+\[
+\begin{aligned}
+\left(\frac{\mathbf S}{\Delta t}+\frac{\mathbf L}{2}\right)
+\Delta\mathbf p^{n+1}
+={}&
+\left(\frac{\mathbf S}{\Delta t}-\frac{\mathbf L}{2}\right)
+\Delta\mathbf p^n\\
+&+\frac{\mathbf Q^{n+1}+\mathbf Q^n}{2}
+\end{aligned}
+\]
+&
+Unconditionally stable.
+
+Second order:
+$\mathcal O(\Delta t^2)$.
+\\
+\hline
+\end{tabular}
+\end{center}
+
+\vspace{2pt}
+
+\textbf{Implementation:} The implicit solvers use sparse LU factorisation.
+
+\end{frame}
+
 
 % =====================================================================
 % 4. 1D and 2D grids
