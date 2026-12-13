@@ -252,7 +252,7 @@ p_i^{\,\text{new}} \;=\; p_i \;+\; \frac{\Delta t}{\textcolor{storec}{S}}\,
 % =====================================================================
 % Slide 5: Discretisation Steps & Key Formulas
 % =====================================================================
-\begin{frame}{Discretisation: Steps and Key Formulas}
+\begin{frame}[fragile]{Discretisation: Steps and Key Formulas}
 
 \scriptsize
 \setlength{\abovedisplayskip}{2pt}
@@ -336,10 +336,8 @@ The cell equations form a system of ODEs:
 \]
 
 \[
-t_{n+1}=t_n+\Delta t
-\]
-
-\[
+t_{n+1}=t_n+\Delta t,
+\qquad
 \frac{d\Delta\mathbf p}{dt}
 \approx
 \frac{\Delta\mathbf p^{n+1}-\Delta\mathbf p^n}{\Delta t}.
@@ -348,11 +346,7 @@ t_{n+1}=t_n+\Delta t
 \vspace{4pt}
 \textbf{4. Extension to 2D (Four Neighbours)}
 
-Cell storage:
-
-\[
-S_{ij}=\phi c_t\Delta x\Delta yH.
-\]
+Cell storage: $S_{ij}=\phi c_t\Delta x\Delta yH$.
 
 Transmissibilities in each direction:
 
@@ -363,18 +357,16 @@ T^y=\frac{k_f\Delta xH}{\mu\Delta y}.
 \]
 
 \begin{lstlisting}[language=Python, basicstyle=\ttfamily\scriptsize, frame=single, columns=fullflexible, keepspaces=true,
-  keywordstyle=\color{unilublue}\bfseries, commentstyle=\color{green!45!black}\itshape, showstringspaces=false]
+  keywordstyle=\color{unilublue}\bfseries, commentstyle=\color{green!45!black}\itshape, showstringspaces=false,
+  aboveskip=2pt, belowskip=0pt]
 # select the numerical solver
 solver = make_solver("implicit", model, dt)
-
 # run the simulation and compute overpressure
-for t, pressure in simulate(
-    model, solver, end_time, snapshot_interval
-):
-    overpressure = pressure - model.params.initial_pressure
+for t, pressure in simulate(model, solver,
+        end_time, snapshot_interval):
+    overpressure = (pressure
+        - model.params.initial_pressure)
 \end{lstlisting}
-    
-\vspace{4pt}
 
 \end{column}
 \end{columns}
@@ -385,14 +377,14 @@ for t, pressure in simulate(
 % =====================================================================
 % Slide 6: Time-Stepping Solvers Comparison
 % =====================================================================
-\begin{frame}{Time-Stepping Solvers ($\theta$-Method)}
+\begin{frame}[fragile]{Time-Stepping Solvers ($\theta$-Method)}
 
 \scriptsize
 \setlength{\abovedisplayskip}{2pt}
 \setlength{\belowdisplayskip}{2pt}
 \setlength{\jot}{1pt}
 \setlength{\tabcolsep}{4pt}
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.05}
 
 \textbf{General time-stepping equation}
 
@@ -437,13 +429,8 @@ $}
 
 
 &
-Conditionally stable.
-
-\[
-\Delta t\leq
-\frac{S_i}{\displaystyle\sum_{f\in\partial i}T_f}
-\]
-
+Conditionally stable:\newline
+$\Delta t\leq S_i\big/\sum_{f\in\partial i}T_f$.\newline
 First order:
 $\mathcal O(\Delta t)$.
 \\
@@ -492,7 +479,30 @@ $\mathcal O(\Delta t^2)$.
 
 \vspace{2pt}
 
-\textbf{Implementation:} The implicit solvers use sparse LU factorisation.
+\textbf{Implementation} (implicit solvers, sparse LU from SciPy):
+\lstset{language=Python, basicstyle=\ttfamily\scriptsize, frame=single, columns=fullflexible, keepspaces=true,
+  keywordstyle=\color{unilublue}\bfseries, commentstyle=\color{green!45!black}\itshape, showstringspaces=false,
+  aboveskip=2pt, belowskip=0pt}
+\begin{columns}[T,onlytextwidth]
+\begin{column}{0.50\textwidth}
+\begin{lstlisting}
+# once, before the time loop
+A  = S/dt + theta*L
+LU = splu(A)          # factorise A
+B  = S/dt - (1 - theta)*L
+\end{lstlisting}
+\end{column}
+\begin{column}{0.34\textwidth}
+\begin{lstlisting}
+# every time step
+for n in range(steps):
+    b  = B @ dp + q
+    dp = LU.solve(b)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.10\textwidth}
+\end{column}
+\end{columns}
 
 \end{frame}
 
@@ -810,9 +820,9 @@ for j in prange(ny):
 
 
 % =====================================================================
-% 9. Why the 1D model is not parallel
+% 9. Why more cores do not help the 1D model
 % =====================================================================
-\begin{frame}{Why the 1D Model Is Not Parallel}
+\begin{frame}{Why More Cores Do Not Help the 1D Model}
 \begin{center}
 \begin{tikzpicture}[font=\sffamily\scriptsize, >={Latex[length=1.8mm]}]
   % the rings seen from above, with one radius marked
@@ -840,20 +850,19 @@ for j in prange(ny):
 {\footnotesize An explicit step must be shorter than the time the pressure needs to cross the \textbf{thinnest} ring.}\\[8pt]
 {\small
 \renewcommand{\arraystretch}{1.25}
-\begin{tabular}{@{}l@{\hspace{2em}}c@{\hspace{2em}}c@{}}
+\begin{tabular}{@{}l@{\hspace{2em}}c@{}}
 \toprule
- & \textbf{explicit} & \textbf{implicit} \\
+ & \textbf{explicit} \\
 \midrule
-time step            & $\approx 10^{-5}$\,s            & 18 days \\
-steps for 20 years   & \hl{$\approx 5 \times 10^{13}$} & 400 \\
-run time on one core & $\approx$ 4.5 years (estimate)   & 0.008\,s \\
+time step            & $\approx 10^{-5}$\,s            \\
+steps for 20 years   & \hl{$\approx 5 \times 10^{13}$} \\
+run time on one core & $\approx$ 4.5 years (estimate)   \\
 \bottomrule
 \end{tabular}}
 \end{center}
 \vspace{0.2em}
 \begin{itemize}\setlength\itemsep{3pt}
   \item[\bad] More cores make a step faster, but they cannot make the steps \textbf{fewer}.
-  \item[\good] So the 1D model uses the \textbf{implicit} solver, on one core.
 \end{itemize}
 \end{frame}
 
@@ -883,7 +892,7 @@ run time on one core & $\approx$ 4.5 years (estimate)   & 0.008\,s \\
 \toprule
 \textbf{Problem} & 2D aquifer, 50\,km $\times$ 50\,km, one well, 1\,Mt of CO$_2$ per year \\
 \textbf{Grids}   & core of $201^2$ to $3201^2$ cells \ (58 thousand to 10.6 million cells in all) \\
-\textbf{Solvers} & NumPy \ \textbar\ compiled loop on 1 core \ \textbar\ parallel loop on 1 to 28 cores \\
+\textbf{Solvers} & NumPy on 1 core \ \textbar\ Numba on 1 to 28 cores \\
 \textbf{Timing}  & one time step, fastest of 5 runs \\
 \textbf{Check}   & every solver must give the same pressures \\
 \textbf{1D}      & ring model, 300 to 300\,000 rings, implicit solver on 1 core \\
